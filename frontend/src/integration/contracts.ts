@@ -22,6 +22,8 @@ export interface ExtraRoute {
     element: ReactNode;
     /** Có thì hiện trên thanh điều hướng. */
     navLabel?: string;
+    /** Icon đi cùng navLabel, ví dụ <BellIcon size={20} aria-hidden /> từ @phosphor-icons/react. */
+    navIcon?: ReactNode;
     /** Bỏ trống = mọi role đã đăng nhập. */
     roles?: Role[];
 }

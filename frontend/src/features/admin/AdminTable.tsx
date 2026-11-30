@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import './admin.css';
 
 export interface Column<T> {
     header: string;
@@ -10,17 +11,26 @@ export function AdminTable<T>(props: {
     rows: T[];
     rowKey: (row: T) => string;
     actions?: (row: T) => ReactNode;
+    /** Tên bảng cho trình đọc màn hình (vùng cuộn ngang). */
+    label?: string;
 }) {
     if (props.rows.length === 0) return null;
     return (
-        <div className="table-scroll">
+        // tabIndex: bàn phím cuộn được bảng rộng trên màn nhỏ
+        <div className="table-scroll" role="region" aria-label={props.label ?? 'Bảng dữ liệu'} tabIndex={0}>
             <table>
                 <thead>
                     <tr>
                         {props.columns.map((c) => (
-                            <th key={c.header}>{c.header}</th>
+                            <th key={c.header} scope="col">
+                                {c.header}
+                            </th>
                         ))}
-                        {props.actions && <th>Thao tác</th>}
+                        {props.actions && (
+                            <th scope="col" className="col-actions">
+                                Thao tác
+                            </th>
+                        )}
                     </tr>
                 </thead>
                 <tbody>
@@ -30,8 +40,8 @@ export function AdminTable<T>(props: {
                                 <td key={c.header}>{c.render(row)}</td>
                             ))}
                             {props.actions && (
-                                <td>
-                                    <div className="row nowrap">{props.actions(row)}</div>
+                                <td className="col-actions">
+                                    <div className="table-actions">{props.actions(row)}</div>
                                 </td>
                             )}
                         </tr>

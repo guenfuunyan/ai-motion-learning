@@ -1,5 +1,17 @@
-import type { ReactNode } from 'react';
-import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useSearchParams } from 'react-router-dom';
+import { isValidElement, useEffect, type ReactNode } from 'react';
+import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
+import {
+    BookOpenIcon,
+    FilmStripIcon,
+    GraduationCapIcon,
+    MagnifyingGlassIcon,
+    ShieldCheckIcon,
+    SignOutIcon,
+    SquaresFourIcon,
+    UserPlusIcon,
+    UsersThreeIcon,
+    type Icon,
+} from '@phosphor-icons/react';
 import { AdminPage } from './features/admin/AdminPage';
 import { logout } from './features/auth/api';
 import { CompleteProfilePage, LoginPage, SignupPage, VerifyPage } from './features/auth/pages';
@@ -12,7 +24,7 @@ import type { Role } from './shared/api/types';
 import { isAdmin } from './shared/permissions/permissions';
 import { RoleBadge } from './shared/permissions/RoleBadge';
 import { useSession } from './shared/session/session';
-import { AppButton, Avatar, EmptyState, OfflineBanner } from './shared/ui';
+import { Avatar, Brand, EmptyState, OfflineBanner } from './shared/ui';
 
 /** Chưa đăng nhập mới vào được. */
 function PublicOnly() {
@@ -30,7 +42,7 @@ function ProfileSetup() {
 }
 
 function Forbidden() {
-    return <EmptyState message="Bạn không có quyền truy cập trang này." />;
+    return <EmptyState message="Bạn không có quyền truy cập trang này." action={<Link to={integration.homePath}>Về trang chính</Link>} />;
 }
 
 function OnlyRoles({ roles, children }: { roles?: Role[]; children: ReactNode }) {
@@ -42,54 +54,82 @@ function AdminOnly() {
     return isAdmin(useSession()) ? <AdminPage /> : <Forbidden />;
 }
 
+/** Icon có sẵn là component; route cắm thêm đưa vào phần tử đã dựng (navIcon). */
+function renderNavIcon(icon: Icon | ReactNode, active: boolean) {
+    if (isValidElement(icon)) return icon;
+    const Glyph = icon as Icon;
+    return <Glyph size={20} weight={active ? 'fill' : 'regular'} aria-hidden />;
+}
+
 /** Mọi màn private nằm trong layout này: mất session là bị gỡ ngay và chuyển về login. */
 function PrivateLayout() {
     const session = useSession();
+    const { pathname } = useLocation();
+    // Thanh tab trên điện thoại cuộn ngang khi nhiều mục: luôn đưa mục đang mở vào tầm nhìn
+    useEffect(() => {
+        document.querySelector('.rail-nav a.active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }, [pathname]);
     if (!session) return <Navigate to="/login" replace />;
     if (session.needsProfile) return <Navigate to="/complete-profile" replace />;
 
-    const links: { to: string; label: string }[] = [
-        { to: '/courses', label: 'Khóa học' },
+    const links: { to: string; label: string; icon: Icon | ReactNode }[] = [
+        { to: '/courses', label: 'Khóa học', icon: BookOpenIcon },
         ...(session.role === 'GV'
             ? [
-                  { to: '/students', label: 'Học viên' },
-                  { to: '/requests', label: 'Yêu cầu' },
-                  { to: '/exercises', label: 'Bài tập' },
+                  { to: '/students', label: 'Học viên', icon: UsersThreeIcon },
+                  { to: '/requests', label: 'Yêu cầu', icon: UserPlusIcon },
+                  { to: '/exercises', label: 'Bài tập', icon: FilmStripIcon },
               ]
-            : [{ to: '/my-courses', label: 'Khóa của tôi' }]),
-        { to: '/search', label: 'Tìm kiếm' },
+            : [{ to: '/my-courses', label: 'Khóa của tôi', icon: GraduationCapIcon }]),
+        { to: '/search', label: 'Tìm kiếm', icon: MagnifyingGlassIcon },
         ...integration.routes
             .filter((r) => r.navLabel && (!r.roles || r.roles.includes(session.role)))
-            .map((r) => ({ to: r.path, label: r.navLabel! })),
-        ...(isAdmin(session) ? [{ to: '/admin', label: 'Quản trị' }] : []),
+            .map((r) => ({ to: r.path, label: r.navLabel!, icon: r.navIcon ?? SquaresFourIcon })),
+        ...(isAdmin(session) ? [{ to: '/admin', label: 'Quản trị', icon: ShieldCheckIcon }] : []),
     ];
 
     return (
         // key: đổi tài khoản thì dựng lại toàn bộ, không giữ dữ liệu cũ
-        <div key={session.userId}>
-            <header className="topbar">
-                <nav>
-                    {links.map((l) => (
-                        <NavLink key={l.to} to={l.to}>
-                            {l.label}
+        <div key={session.userId} className="shell">
+            <a className="skip-link" href="#main">
+                Bỏ qua điều hướng
+            </a>
+            <header className="rail">
+                <Link to={integration.homePath} className="brand">
+                    <Brand />
+                </Link>
+                <nav className="rail-nav" aria-label="Điều hướng chính">
+                    {links.map(({ to, label, icon }) => (
+                        <NavLink key={to} to={to}>
+                            {({ isActive }) => (
+                                <>
+                                    {renderNavIcon(icon, isActive)}
+                                    {label}
+                                </>
+                            )}
                         </NavLink>
                     ))}
                 </nav>
-                <div className="row nowrap">
-                    <Link to="/profile" className="row person nowrap" aria-label="Trang cá nhân">
-                        <Avatar src={session.avatar} name={session.username} size={32} />
-                        <span className="username">{session.username}</span>
+                <div className="rail-user">
+                    <Link to="/profile" className="person" aria-label="Trang cá nhân">
+                        <Avatar src={session.avatar} name={session.username} size={34} />
+                        <span className="person-text">
+                            <strong>{session.username}</strong>
+                            <RoleBadge role={session.role} />
+                        </span>
                     </Link>
-                    <RoleBadge role={session.role} />
-                    <AppButton variant="secondary" onClick={() => void logout()}>
-                        Đăng xuất
-                    </AppButton>
+                    <button type="button" className="rail-logout" aria-label="Đăng xuất" onClick={() => void logout()}>
+                        <SignOutIcon size={20} aria-hidden />
+                        <span>Đăng xuất</span>
+                    </button>
                 </div>
             </header>
-            <OfflineBanner />
-            <main className="content">
-                <Outlet />
-            </main>
+            <div className="shell-main">
+                <OfflineBanner />
+                <main id="main" className="content" tabIndex={-1}>
+                    <Outlet />
+                </main>
+            </div>
         </div>
     );
 }

@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { Code, errorMessage, isCode } from '../../shared/api/errors';
-import { AppButton, AppInput, ErrorBanner, Modal, Notice } from '../../shared/ui';
+import { AppButton, ErrorBanner, Modal, Notice } from '../../shared/ui';
 import { reportPost } from './api';
 
 const SUBJECTS = ['Nội dung vi phạm', 'Spam', 'Quấy rối', 'Video không phù hợp', 'Khác'];
@@ -12,14 +12,21 @@ export function ReportModal({ postId, onClose, onReported }: {
 }) {
     const [subject, setSubject] = useState(SUBJECTS[0]);
     const [details, setDetails] = useState('');
+    const [detailsError, setDetailsError] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [done, setDone] = useState('');
+    const detailsRef = useRef<HTMLTextAreaElement>(null);
+    const id = useId();
 
     async function submit(event: FormEvent) {
         event.preventDefault();
         if (busy) return;
-        if (!details.trim()) return setError('Vui lòng mô tả chi tiết.');
+        if (!details.trim()) {
+            setDetailsError('Vui lòng mô tả chi tiết.');
+            detailsRef.current?.focus();
+            return;
+        }
         setBusy(true);
         setError('');
         try {
@@ -41,19 +48,43 @@ export function ReportModal({ postId, onClose, onReported }: {
             {done ? (
                 <>
                     <Notice>{done}</Notice>
-                    <AppButton onClick={onClose}>Đóng</AppButton>
+                    <div className="row end">
+                        <AppButton onClick={onClose}>Đóng</AppButton>
+                    </div>
                 </>
             ) : (
-                <form onSubmit={submit}>
+                <form onSubmit={submit} noValidate>
                     <div className="field">
-                        <label htmlFor="report-subject">Lý do</label>
-                        <select id="report-subject" value={subject} onChange={(e) => setSubject(e.target.value)}>
+                        <label htmlFor={`${id}-subject`}>Lý do</label>
+                        <select id={`${id}-subject`} name="subject" value={subject} onChange={(e) => setSubject(e.target.value)}>
                             {SUBJECTS.map((s) => (
                                 <option key={s}>{s}</option>
                             ))}
                         </select>
                     </div>
-                    <AppInput label="Chi tiết" value={details} maxLength={500} onChange={(e) => setDetails(e.target.value)} />
+                    <div className="field">
+                        <label htmlFor={`${id}-details`}>Chi tiết</label>
+                        <textarea
+                            ref={detailsRef}
+                            id={`${id}-details`}
+                            name="details"
+                            rows={3}
+                            maxLength={500}
+                            placeholder="Ví dụ: video quảng cáo, không phải bài tập…"
+                            value={details}
+                            aria-invalid={!!detailsError}
+                            aria-describedby={detailsError ? `${id}-error` : undefined}
+                            onChange={(e) => {
+                                setDetails(e.target.value);
+                                setDetailsError('');
+                            }}
+                        />
+                        {detailsError && (
+                            <p className="field-error" id={`${id}-error`} role="alert">
+                                {detailsError}
+                            </p>
+                        )}
+                    </div>
                     <ErrorBanner message={error} />
                     <div className="row end">
                         <AppButton variant="secondary" onClick={onClose}>

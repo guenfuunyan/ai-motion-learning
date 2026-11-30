@@ -14,10 +14,15 @@ export function LoginForm() {
     const phoneError = validatePhone(phone);
     const passwordError = validatePassword(password, phone);
 
-    async function submit(event: FormEvent) {
+    async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         setTouched({ phone: true, password: true });
-        if (phoneError || passwordError || busy) return; // sai thì không gọi API
+        if (phoneError || passwordError) {
+            // sai thì không gọi API, đưa con trỏ tới ô sai đầu tiên
+            event.currentTarget.querySelector<HTMLInputElement>(`input[name="${phoneError ? 'phonenumber' : 'password'}"]`)?.focus();
+            return;
+        }
+        if (busy) return;
         setBusy(true);
         setError('');
         try {
@@ -32,8 +37,11 @@ export function LoginForm() {
         <form onSubmit={submit} noValidate>
             <AppInput
                 label="Số điện thoại"
+                name="phonenumber"
+                type="tel"
                 inputMode="numeric"
                 autoComplete="username"
+                spellCheck={false}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value.trim())}
                 onBlur={() => setTouched((t) => ({ ...t, phone: true }))}
@@ -41,6 +49,7 @@ export function LoginForm() {
             />
             <AppInput
                 label="Mật khẩu"
+                name="password"
                 type="password"
                 autoComplete="current-password"
                 value={password}
@@ -49,7 +58,7 @@ export function LoginForm() {
                 error={touched.password ? passwordError : ''}
             />
             <ErrorBanner message={error} />
-            <AppButton type="submit" loading={busy}>
+            <AppButton type="submit" className="btn-block" loading={busy}>
                 Đăng nhập
             </AppButton>
         </form>

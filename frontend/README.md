@@ -2,7 +2,7 @@
 
 React 19 + TypeScript + Vite. Chạy app cần Node 20.19+ hoặc 22.12+; chạy test cần Node 22.22.2+ hoặc 24.15+.
 
-Nối với code của người khác: xem [`../NOI-CODE.md`](../NOI-CODE.md).
+Nối với code của người khác: xem [`../NOI-CODE.md`](../NOI-CODE.md). Quy ước giao diện: [`DESIGN.md`](DESIGN.md).
 
 ## Chạy
 
@@ -35,7 +35,7 @@ Khi deploy `dist/`, server tĩnh phải trả `index.html` cho mọi đường d
 | Quản lý bài tập (GV) | `/exercises` | `features/exercises/` |
 | Like, comment, report | dưới mỗi bài | `LikeButton`, `CommentInput`, `CommentSection`, `ReportModal` |
 | Tìm kiếm và lịch sử | `/search` | `SearchBar`, `SearchPage` |
-| Trang cá nhân, trạng thái Blocked | `/profile/:userId` | `ProfilePage` |
+| Trang cá nhân, trạng thái đã chặn | `/profile/:userId` | `ProfilePage` |
 | Admin | `/admin` | `AdminTable`, `AdminActionModal`, `AdminPage` |
 
 ## Tài khoản demo

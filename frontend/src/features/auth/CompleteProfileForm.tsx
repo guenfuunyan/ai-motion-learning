@@ -24,10 +24,14 @@ export function CompleteProfileForm({ onDone }: { onDone?: () => void }) {
         return () => URL.revokeObjectURL(url);
     }, [avatar]);
 
-    async function submit(event: FormEvent) {
+    async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         setTouched(true);
-        if (nameError || busy) return;
+        if (nameError) {
+            event.currentTarget.querySelector<HTMLInputElement>('input[name="username"]')?.focus();
+            return;
+        }
+        if (busy) return;
         setBusy(true);
         setError('');
         try {
@@ -43,6 +47,9 @@ export function CompleteProfileForm({ onDone }: { onDone?: () => void }) {
         <form onSubmit={submit} noValidate>
             <AppInput
                 label="Tên hiển thị"
+                hint="Tên người khác nhìn thấy, tối đa 50 ký tự."
+                name="username"
+                autoComplete="name"
                 value={name}
                 maxLength={50}
                 onChange={(e) => setName(e.target.value)}
@@ -51,27 +58,40 @@ export function CompleteProfileForm({ onDone }: { onDone?: () => void }) {
             />
             <div className="field">
                 <label htmlFor="avatar">Ảnh đại diện (không bắt buộc)</label>
-                <div className="row">
-                    <Avatar src={preview} name={name} size={64} />
-                    <input
-                        id="avatar"
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            const problem = file ? validateAvatar(file) : '';
-                            setFileError(problem);
-                            setAvatar(problem ? undefined : file);
-                        }}
-                    />
+                <div className="avatar-picker">
+                    <Avatar src={preview || (avatar ? '' : session?.avatar)} name={name} size={64} />
+                    {/* Input gốc phủ trong suốt lên nút: chữ của nút file mặc định theo ngôn ngữ trình duyệt */}
+                    <span className="file-pick">
+                        <span className="btn btn-secondary" aria-hidden="true">
+                            Chọn ảnh
+                        </span>
+                        <input
+                            id="avatar"
+                            name="avatar"
+                            type="file"
+                            accept="image/*"
+                            aria-describedby={fileError ? 'avatar-error' : undefined}
+                            onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                const problem = file ? validateAvatar(file) : '';
+                                setFileError(problem);
+                                setAvatar(problem ? undefined : file);
+                            }}
+                        />
+                    </span>
+                    {avatar && <span className="file-name">{avatar.name}</span>}
                 </div>
-                {fileError && <p className="field-error">{fileError}</p>}
+                {fileError && (
+                    <p className="field-error" id="avatar-error" aria-live="polite">
+                        {fileError}
+                    </p>
+                )}
             </div>
             <ErrorBanner message={error} />
-            <AppButton type="submit" loading={busy}>
-                Hoàn tất
+            <AppButton type="submit" className="btn-block" loading={busy}>
+                {onDone ? 'Lưu hồ sơ' : 'Hoàn tất'}
             </AppButton>
-            <AppButton variant="link" onClick={onDone ?? (() => void logout())}>
+            <AppButton variant="link" className="btn-block" onClick={onDone ?? (() => void logout())}>
                 {onDone ? 'Quay lại' : 'Đăng xuất'}
             </AppButton>
         </form>

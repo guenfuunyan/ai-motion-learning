@@ -1,7 +1,8 @@
-// [NOI:TRONG-06] Trang cá nhân: Dũng lo header, role, khóa học, trạng thái Blocked;
+// [NOI:TRONG-06] Trang cá nhân: Dũng lo header, role, khóa học, trạng thái đã chặn, quyền sửa;
 // danh sách bài render qua PostItem (tự dùng PostCard của Trọng khi đã gán).
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { ArrowClockwiseIcon, PencilSimpleIcon, ProhibitIcon } from '@phosphor-icons/react';
 import { integration } from '../../integration/registry';
 import { Code, errorMessage, isCode } from '../../shared/api/errors';
 import { readCache, writeCache } from '../../shared/cache/cache';
@@ -10,12 +11,13 @@ import { can } from '../../shared/permissions/permissions';
 import { RoleBadge } from '../../shared/permissions/RoleBadge';
 import { listPosts } from '../../shared/posts/api';
 import { getSession, useSession } from '../../shared/session/session';
-import { Avatar, EmptyState, ErrorBanner, ListStatus, Loading, PageHeader } from '../../shared/ui';
+import { AppButton, Avatar, EmptyState, ErrorBanner, ListStatus, Loading } from '../../shared/ui';
 import { listCoursesOfStudent } from '../courses/api';
 import { RequestCourseButton } from '../courses/RequestCourseButton';
 import { StudentList } from '../courses/StudentList';
 import { PostItem } from '../interactions/PostItem';
 import { getProfile, type Profile } from './api';
+import './profile.css';
 
 function StudentCourses({ studentId }: { studentId: string }) {
     const list = usePagedList({ key: studentId, fetchPage: (p) => listCoursesOfStudent(studentId, p), getId: (c) => c.id });
@@ -98,47 +100,69 @@ function ProfileView({ userId }: { userId: string }) {
     useEffect(() => void load(), [load]);
 
     if (unavailable) {
-        return <EmptyState message="Không thể xem trang cá nhân này (không tồn tại, đã bị khóa hoặc đã chặn bạn)." />;
+        return (
+            <EmptyState
+                message="Không thể xem trang cá nhân này (không tồn tại, đã bị khóa hoặc đã chặn bạn)."
+                action={<Link to={integration.homePath}>Về trang chính</Link>}
+            />
+        );
     }
     if (!profile) return loading ? <Loading /> : <ErrorBanner message={error} onRetry={load} />;
 
     const { ChatButton, BlockButton } = integration;
+    const followLabel = profile.role === 'GV' ? 'học viên' : 'khóa học';
     return (
         <>
-            <PageHeader title="Trang cá nhân" onRefresh={load} refreshing={loading} />
             <ErrorBanner message={error} onRetry={load} />
             <div className="card profile">
-                {/^https?:/.test(profile.coverImage) && <img className="cover" src={profile.coverImage} alt="" />}
-                <div className="row">
-                    <Avatar src={profile.avatar} name={profile.username} size={96} />
-                    <div>
-                        <h2>{profile.username || '(chưa đặt tên)'}</h2>
-                        <RoleBadge role={profile.role} />{' '}
-                        {profile.isBlocked && <span className="badge badge-error">Blocked</span>}
-                        <p>{profile.description}</p>
-                        <small className="muted">
-                            {profile.postCount} bài viết · {profile.followCount} {profile.role === 'GV' ? 'học viên' : 'khóa học'}
-                        </small>
+                {/^https?:/.test(profile.coverImage) && (
+                    <img className="profile-cover" src={profile.coverImage} alt="" width={896} height={220} />
+                )}
+                <div className="profile-head">
+                    <Avatar src={profile.avatar} name={profile.username} size={80} />
+                    <div className="profile-info">
+                        <h1>{profile.username || '(chưa đặt tên)'}</h1>
+                        <div className="profile-tags">
+                            <RoleBadge role={profile.role} />
+                            {profile.isBlocked && (
+                                <span className="badge badge-error">
+                                    <ProhibitIcon size={16} aria-hidden />
+                                    Đã chặn
+                                </span>
+                            )}
+                        </div>
+                        {profile.description && <p className="profile-description">{profile.description}</p>}
+                        <ul className="profile-stats">
+                            <li>
+                                <strong>{profile.postCount}</strong> bài viết
+                            </li>
+                            <li>
+                                <strong>{profile.followCount}</strong> {followLabel}
+                            </li>
+                        </ul>
                     </div>
                 </div>
-                {own && (
-                    <div className="row">
-                        <Link to="/complete-profile?edit=1">Cập nhật tên / ảnh đại diện</Link>
-                    </div>
-                )}
-                {!own && (
-                    <div className="row">
-                        {/* Đang chặn thì ẩn chat và đăng ký khóa, chỉ còn nút bỏ chặn */}
-                        {!profile.isBlocked && profile.role === 'GV' && (
-                            <RequestCourseButton teacherId={profile.id} status={profile.isRelated ? 'accepted' : 'none'} />
-                        )}
-                        {!profile.isBlocked && ChatButton && <ChatButton userId={profile.id} userName={profile.username} />}
-                        {BlockButton && <BlockButton userId={profile.id} isBlocked={profile.isBlocked} onChanged={load} />}
-                    </div>
-                )}
+                <div className="profile-actions">
+                    {own && (
+                        <Link to="/complete-profile?edit=1" className="btn btn-secondary">
+                            <PencilSimpleIcon size={18} aria-hidden />
+                            Sửa tên và ảnh
+                        </Link>
+                    )}
+                    {/* Đang chặn thì ẩn chat và đăng ký khóa, chỉ còn nút bỏ chặn */}
+                    {!own && !profile.isBlocked && profile.role === 'GV' && (
+                        <RequestCourseButton teacherId={profile.id} status={profile.isRelated ? 'accepted' : 'none'} />
+                    )}
+                    {!own && !profile.isBlocked && ChatButton && <ChatButton userId={profile.id} userName={profile.username} />}
+                    {!own && BlockButton && <BlockButton userId={profile.id} isBlocked={profile.isBlocked} onChanged={load} />}
+                    <AppButton variant="link" className="profile-refresh" loading={loading} onClick={load}>
+                        <ArrowClockwiseIcon size={18} aria-hidden />
+                        Làm mới
+                    </AppButton>
+                </div>
             </div>
             {profile.isBlocked ? (
-                <EmptyState message="Blocked: bạn đã chặn người này nên không xem được bài viết và không thể tương tác." />
+                <EmptyState message="Bài viết và tương tác đang ẩn vì bạn đã chặn người này." />
             ) : (
                 <>
                     {profile.role === 'HV' && <StudentCourses studentId={profile.id} />}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ThumbsUpIcon } from '@phosphor-icons/react';
 import { errorMessage } from '../../shared/api/errors';
 import { AppButton } from '../../shared/ui';
 import { likePost } from './api';
@@ -45,10 +46,13 @@ export function LikeButton({ postId, initialLiked, initialCount, disabled }: Pro
                 disabled={disabled}
                 onClick={toggle}
             >
-                👍 Thích · {state.count}
+                <ThumbsUpIcon size={18} weight={state.liked ? 'fill' : 'regular'} aria-hidden />
+                <span>
+                    Thích <span className="num">{state.count}</span>
+                </span>
             </AppButton>
             {error && (
-                <span className="field-error" role="alert">
+                <span className="field-error like-error" role="alert">
                     {error}
                 </span>
             )}
