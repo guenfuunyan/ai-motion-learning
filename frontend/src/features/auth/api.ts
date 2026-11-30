@@ -82,6 +82,11 @@ export async function changeInfoAfterSignup(username: string, avatar?: File) {
     updateSession({ username: data.username, avatar: data.avatar, needsProfile: false });
 }
 
+/** Server không đổi token nên vẫn đăng nhập. Rule: 6–10 chữ và số, không quá giống mật khẩu cũ. */
+export async function changePassword(password: string, newPassword: string): Promise<void> {
+    await apiRequest('change_password', { body: { password, newPassword } });
+}
+
 /** Luôn xóa dữ liệu auth ở máy, kể cả khi server không phản hồi. */
 export async function logout() {
     const token = getSession()?.token;

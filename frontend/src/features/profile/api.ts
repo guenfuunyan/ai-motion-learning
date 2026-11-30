@@ -31,3 +31,14 @@ export async function getProfile(userId?: string): Promise<Profile> {
         followCount: Number(d.followed) || 0,
     };
 }
+
+/**
+ * Chỉ sửa giới thiệu và ảnh bìa. KHÔNG gửi username: set_user_info chỉ nhận chữ không dấu và "_"
+ * (tên tiếng Việt bị từ chối). Đổi tên / ảnh đại diện dùng change_info_after_signup.
+ */
+export async function setProfileDetails(input: { description: string; coverImage?: File }): Promise<void> {
+    await apiRequest('set_user_info', {
+        multipart: true,
+        body: { description: input.description.trim(), coverImage: input.coverImage },
+    });
+}

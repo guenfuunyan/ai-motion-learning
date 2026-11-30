@@ -1,8 +1,8 @@
-// [NOI:TRONG-06] Trang cá nhân: Dũng lo header, role, khóa học, trạng thái đã chặn, quyền sửa;
+// [NOI:TRONG-06] Trang cá nhân: Dũng lo header, role, khóa học, trạng thái đã chặn, sửa hồ sơ, đổi mật khẩu;
 // danh sách bài render qua PostItem (tự dùng PostCard của Trọng khi đã gán).
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowClockwiseIcon, PencilSimpleIcon, ProhibitIcon } from '@phosphor-icons/react';
+import { ArrowClockwiseIcon, ImageIcon, KeyIcon, PencilSimpleIcon, ProhibitIcon } from '@phosphor-icons/react';
 import { integration } from '../../integration/registry';
 import { Code, errorMessage, isCode } from '../../shared/api/errors';
 import { readCache, writeCache } from '../../shared/cache/cache';
@@ -11,12 +11,14 @@ import { can } from '../../shared/permissions/permissions';
 import { RoleBadge } from '../../shared/permissions/RoleBadge';
 import { listPosts } from '../../shared/posts/api';
 import { getSession, useSession } from '../../shared/session/session';
-import { AppButton, Avatar, EmptyState, ErrorBanner, ListStatus, Loading } from '../../shared/ui';
+import { AppButton, Avatar, EmptyState, ErrorBanner, ListStatus, Loading, Notice } from '../../shared/ui';
+import { ChangePasswordForm } from '../auth/ChangePasswordForm';
 import { listCoursesOfStudent } from '../courses/api';
 import { RequestCourseButton } from '../courses/RequestCourseButton';
 import { StudentList } from '../courses/StudentList';
 import { PostItem } from '../interactions/PostItem';
 import { getProfile, type Profile } from './api';
+import { ProfileDetailsForm } from './ProfileDetailsForm';
 import './profile.css';
 
 function StudentCourses({ studentId }: { studentId: string }) {
@@ -72,6 +74,8 @@ function ProfileView({ userId }: { userId: string }) {
     const [unavailable, setUnavailable] = useState(false);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(true);
+    const [panel, setPanel] = useState<'details' | 'password' | ''>('');
+    const [saved, setSaved] = useState('');
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -110,6 +114,14 @@ function ProfileView({ userId }: { userId: string }) {
     if (!profile) return loading ? <Loading /> : <ErrorBanner message={error} onRetry={load} />;
 
     const { ChatButton, BlockButton } = integration;
+    const openPanel = (next: 'details' | 'password') => {
+        setSaved('');
+        setPanel((current) => (current === next ? '' : next));
+    };
+    const done = (message: string) => {
+        setPanel('');
+        setSaved(message);
+    };
     const followLabel = profile.role === 'GV' ? 'học viên' : 'khóa học';
     return (
         <>
@@ -149,6 +161,18 @@ function ProfileView({ userId }: { userId: string }) {
                             Sửa tên và ảnh
                         </Link>
                     )}
+                    {own && (
+                        <>
+                            <AppButton variant="secondary" aria-expanded={panel === 'details'} onClick={() => openPanel('details')}>
+                                <ImageIcon size={18} aria-hidden />
+                                Sửa giới thiệu
+                            </AppButton>
+                            <AppButton variant="secondary" aria-expanded={panel === 'password'} onClick={() => openPanel('password')}>
+                                <KeyIcon size={18} aria-hidden />
+                                Đổi mật khẩu
+                            </AppButton>
+                        </>
+                    )}
                     {/* Đang chặn thì ẩn chat và đăng ký khóa, chỉ còn nút bỏ chặn */}
                     {!own && !profile.isBlocked && profile.role === 'GV' && (
                         <RequestCourseButton teacherId={profile.id} status={profile.isRelated ? 'accepted' : 'none'} />
@@ -161,6 +185,20 @@ function ProfileView({ userId }: { userId: string }) {
                     </AppButton>
                 </div>
             </div>
+            {saved && <Notice>{saved}</Notice>}
+            {own && panel === 'details' && (
+                <ProfileDetailsForm
+                    description={profile.description ?? ''}
+                    onCancel={() => setPanel('')}
+                    onSaved={() => {
+                        done('Đã lưu hồ sơ.');
+                        void load();
+                    }}
+                />
+            )}
+            {own && panel === 'password' && (
+                <ChangePasswordForm onCancel={() => setPanel('')} onSaved={() => done('Đã đổi mật khẩu.')} />
+            )}
             {profile.isBlocked ? (
                 <EmptyState message="Bài viết và tương tác đang ẩn vì bạn đã chặn người này." />
             ) : (

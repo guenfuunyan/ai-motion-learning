@@ -36,6 +36,7 @@ Khi deploy `dist/`, server tĩnh phải trả `index.html` cho mọi đường d
 | Like, comment, report | dưới mỗi bài | `LikeButton`, `CommentInput`, `CommentSection`, `ReportModal` |
 | Tìm kiếm và lịch sử | `/search` | `SearchBar`, `SearchPage` |
 | Trang cá nhân, trạng thái đã chặn | `/profile/:userId` | `ProfilePage` |
+| Sửa giới thiệu, ảnh bìa, đổi mật khẩu (theo `FRONTEND_API_EXAMPLES.md`) | `/profile` | `ProfileDetailsForm`, `ChangePasswordForm` |
 | Admin | `/admin` | `AdminTable`, `AdminActionModal`, `AdminPage` |
 
 ## Tài khoản demo
