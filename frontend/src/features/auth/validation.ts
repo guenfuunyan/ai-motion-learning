@@ -1,0 +1,35 @@
+// Theo đúng rule trong auth.dto.ts của backend. Trả '' nghĩa là hợp lệ.
+// [NOI:NHAN-03] Validation số điện thoại / mật khẩu dùng chung.
+
+export function validatePhone(phone: string): string {
+    if (!phone) return 'Vui lòng nhập số điện thoại.';
+    if (!/^0\d{9}$/.test(phone)) return 'Số điện thoại phải đủ 10 số và bắt đầu bằng 0.';
+    return '';
+}
+
+export function validatePassword(password: string, phone = ''): string {
+    if (!password) return 'Vui lòng nhập mật khẩu.';
+    if (phone && password.includes(phone)) return 'Mật khẩu không được chứa số điện thoại.';
+    if (password.length < 6 || password.length > 10) return 'Mật khẩu phải từ 6 đến 10 ký tự.';
+    if (!/^[a-zA-Z0-9]+$/.test(password)) return 'Mật khẩu chỉ gồm chữ không dấu và số.';
+    return '';
+}
+
+export function validateRole(role: string): string {
+    return role === 'HV' || role === 'GV' ? '' : 'Vui lòng chọn loại tài khoản.';
+}
+
+export function validateUsername(name: string, phone = ''): string {
+    const value = name.normalize('NFC').trim();
+    if (!value) return 'Vui lòng nhập tên hiển thị.';
+    if (value.length > 50) return 'Tên tối đa 50 ký tự.';
+    if (!/^[a-zA-Z0-9_À-ɏḀ-ỿ ]+$/.test(value)) return 'Tên không được chứa ký tự đặc biệt.';
+    if (value === phone) return 'Tên không được trùng số điện thoại.';
+    return '';
+}
+
+export function validateAvatar(file: File): string {
+    if (!file.type.startsWith('image/')) return 'Ảnh đại diện phải là file ảnh.';
+    if (file.size > 5 * 1024 * 1024) return 'Ảnh tối đa 5 MB.';
+    return '';
+}
