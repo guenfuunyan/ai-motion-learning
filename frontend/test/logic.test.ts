@@ -78,7 +78,7 @@ describe('dữ liệu bài viết', () => {
         expect(post.created).toBe('2023-11-14T22:13:20.500Z');
         expect(toPostSummary({ post_id: 'p2', created: '2026-06-09T15:14:33.063Z' }).created).toBe('2026-06-09T15:14:33.063Z');
         expect(interactionBlockReason(post)).toContain('khóa');
-        expect(interactionBlockReason({ ...post, isBlocked: true })).toContain('Blocked');
+        expect(interactionBlockReason({ ...post, isBlocked: true })).toContain('Đã chặn');
     });
 
     it('gộp trang không chèn trùng', () => {

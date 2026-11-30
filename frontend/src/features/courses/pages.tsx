@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { usePagedList } from '../../shared/hooks/usePagedList';
 import { useSession } from '../../shared/session/session';
 import { ListStatus, PageHeader } from '../../shared/ui';
@@ -6,9 +7,10 @@ import { listCourses, listCoursesOfStudent, listEnrollmentRequests, listStudents
 import { CourseCard } from './CourseCard';
 import { EnrollmentRequestCard } from './EnrollmentRequestCard';
 import { StudentList } from './StudentList';
+import './courses.css';
 
 export function CoursesPage() {
-    const { userId } = useSession()!;
+    const { userId, role } = useSession()!;
     const list = usePagedList({
         key: userId,
         cacheKey: `courses:all:${userId}`,
@@ -17,14 +19,21 @@ export function CoursesPage() {
     });
     return (
         <section>
-            <PageHeader title="Khóa học" onRefresh={list.refresh} refreshing={list.loading} />
-            <div className="grid">
+            <PageHeader title="Khóa học" description="Mỗi khóa học là một giảng viên." onRefresh={list.refresh} refreshing={list.loading} />
+            <ul className="sheet">
                 {list.items.map((course) => (
                     // key gồm status để nút cập nhật khi server đổi trạng thái
                     <CourseCard key={`${course.teacherId}:${course.status}`} course={course} />
                 ))}
-            </div>
-            <ListStatus {...list} count={list.items.length} emptyMessage="Chưa có khóa học." onRetry={list.refresh} onLoadMore={list.loadMore} />
+            </ul>
+            <ListStatus
+                {...list}
+                count={list.items.length}
+                emptyMessage="Chưa có khóa học. Khóa xuất hiện khi giảng viên đăng bài đầu tiên."
+                emptyAction={role === 'GV' ? <Link to="/exercises">Tạo bài tập đầu tiên</Link> : undefined}
+                onRetry={list.refresh}
+                onLoadMore={list.loadMore}
+            />
         </section>
     );
 }
@@ -41,7 +50,14 @@ export function MyCoursesPage() {
         <section>
             <PageHeader title="Khóa học của tôi" onRefresh={list.refresh} refreshing={list.loading} />
             <StudentList students={list.items} />
-            <ListStatus {...list} count={list.items.length} emptyMessage="Bạn chưa tham gia khóa học nào." onRetry={list.refresh} onLoadMore={list.loadMore} />
+            <ListStatus
+                {...list}
+                count={list.items.length}
+                emptyMessage="Bạn chưa tham gia khóa học nào."
+                emptyAction={<Link to="/courses">Chọn giảng viên để đăng ký</Link>}
+                onRetry={list.refresh}
+                onLoadMore={list.loadMore}
+            />
         </section>
     );
 }
@@ -53,7 +69,14 @@ export function StudentsPage() {
         <section>
             <PageHeader title="Học viên của tôi" onRefresh={list.refresh} refreshing={list.loading} />
             <StudentList students={list.items} />
-            <ListStatus {...list} count={list.items.length} emptyMessage="Chưa có học viên." onRetry={list.refresh} onLoadMore={list.loadMore} />
+            <ListStatus
+                {...list}
+                count={list.items.length}
+                emptyMessage="Chưa có học viên. Học viên xuất hiện sau khi bạn duyệt yêu cầu đăng ký."
+                emptyAction={<Link to="/requests">Xem yêu cầu đăng ký</Link>}
+                onRetry={list.refresh}
+                onLoadMore={list.loadMore}
+            />
         </section>
     );
 }
@@ -74,11 +97,11 @@ export function EnrollmentRequestsPage() {
     return (
         <section>
             <PageHeader title="Yêu cầu đăng ký" onRefresh={reload} refreshing={list.loading} />
-            <div className="list">
+            <ul className="sheet">
                 {list.items.map((request) => (
                     <EnrollmentRequestCard key={request.studentId} request={request} onHandled={() => setHandled(true)} />
                 ))}
-            </div>
+            </ul>
             <ListStatus
                 {...list}
                 count={list.items.length}

@@ -13,6 +13,8 @@ export interface Course {
     avatar: string;
     description: string;
     thumb: string;
+    /** Ảnh bìa theo góc quay, để hiện khung hai góc. Chuỗi rỗng = không có. */
+    thumbs: { left: string; right: string };
     status: EnrollmentStatus;
 }
 
@@ -53,6 +55,7 @@ export async function listCourses(page: number): Promise<Page<Course>> {
             avatar: c.avatar,
             description: c.description,
             thumb: c.left_video_thumb || c.right_video_thumb,
+            thumbs: { left: c.left_video_thumb ?? '', right: c.right_video_thumb ?? '' },
             status: c.is_enrolled === '1' ? 'accepted' : c.is_requested === '1' ? 'pending' : 'none',
         });
     }

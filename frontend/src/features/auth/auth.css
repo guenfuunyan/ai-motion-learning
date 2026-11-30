@@ -1,0 +1,31 @@
+/* Màn tài khoản: tấm "sân tập" (xanh đêm) cạnh form. Dưới 900px chỉ giữ phần đầu gọn. */
+.auth-shell { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100dvh; background: var(--color-white); }
+.auth-aside { order: -1; display: flex; flex-direction: column; gap: 10px; padding: max(16px, env(safe-area-inset-top)) 20px 18px; background: var(--stage); color: var(--stage-text); }
+.auth-claim { margin: 0; font-size: var(--fs-lg); font-weight: 600; line-height: 1.35; text-wrap: balance; }
+.auth-figure, .auth-steps { display: none; }
+.auth-main { width: 100%; max-width: 26rem; margin: 0 auto; padding: 28px 20px 40px; }
+.auth-main h1 { margin-bottom: 20px; }
+.auth-main form > .btn { margin-top: 4px; }
+.auth-main form > .btn + .btn { margin-top: 8px; }
+.auth-links { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
+.auth-links p { margin: 6px 0; }
+.choice-text { display: flex; flex-direction: column; padding: 8px 0; line-height: 1.4; }
+.choice-text small { font-weight: 400; }
+.avatar-picker { display: flex; align-items: center; gap: 16px; }
+.verify-code { font-size: var(--fs-md); letter-spacing: 0.08em; font-variant-numeric: tabular-nums; }
+
+@media (min-width: 900px) {
+    .auth-shell { grid-template-columns: minmax(0, 11fr) minmax(0, 10fr); grid-template-rows: 1fr; }
+    .auth-aside { justify-content: space-between; gap: 32px; padding: 36px clamp(32px, 5vw, 72px) 44px; }
+    .auth-main { align-self: center; padding: 48px 32px; }
+    .auth-claim { font-size: clamp(1.625rem, 2.6vw, 2.125rem); font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; }
+    .auth-story { display: flex; flex-direction: column; gap: 28px; max-width: 30rem; }
+    .stage.auth-figure { display: grid; max-width: 24rem; margin: 0; }
+    .auth-figure .stage-half { height: clamp(11rem, 32vh, 17rem); align-items: center; justify-content: center; background: color-mix(in srgb, var(--stage-text) 7%, var(--stage)); color: var(--stage-muted); }
+    .auth-frame { position: absolute; inset: 40px 20px 20px; width: calc(100% - 40px); height: calc(100% - 60px); fill: none; stroke: currentColor; stroke-width: 2; vector-effect: non-scaling-stroke; opacity: 0.6; }
+    .auth-steps { display: grid; gap: 14px; max-width: 30rem; margin: 0; padding-left: 1.25rem; }
+    .auth-steps li { padding-left: 6px; }
+    .auth-steps li::marker { color: var(--stage-muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+    .auth-steps strong { display: block; font-weight: 600; }
+    .auth-steps span { display: block; font-size: var(--fs-sm); color: var(--stage-muted); }
+}

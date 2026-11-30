@@ -1,0 +1,23 @@
+/* Ô tìm kiếm, lịch sử, đầu mục kết quả. Biến và component chung ở src/styles.css. */
+.search-bar { margin: 0 0 28px; }
+.search-line { display: flex; gap: 8px; }
+.search-field { position: relative; flex: 1; min-width: 0; }
+.search-field > svg { position: absolute; top: 50%; left: 12px; transform: translateY(-50%); color: var(--color-text-secondary); pointer-events: none; }
+.search-line .search-field input[type='search'] { padding-left: 40px; }
+.search-line .btn { min-height: 44px; padding: 0 20px; }
+.search-filters { margin-top: 4px; }
+.search-filters summary { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; font-size: var(--fs-sm); font-weight: 500; color: var(--color-text-secondary); cursor: pointer; list-style: none; }
+.search-filters summary::-webkit-details-marker { display: none; }
+.search-filters summary:hover, .search-filters[open] summary { color: var(--color-text-primary); }
+.filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0 12px; margin-top: 8px; }
+.filter-grid .field { margin-bottom: 8px; }
+
+.section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; }
+.section-head h2 { margin: 0; }
+.history-row { flex-wrap: nowrap; gap: 8px; padding: 4px 8px 4px 0; }
+.history-pick { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; min-height: 44px; padding: 0 16px; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.history-pick svg { color: var(--color-text-secondary); }
+.history-pick span { min-width: 0; overflow-wrap: anywhere; }
+.history-pick:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.history-pick:focus-visible { outline-offset: -2px; }
+.search-hint { color: var(--color-text-secondary); font-size: var(--fs-sm); }

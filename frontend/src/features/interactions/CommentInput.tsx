@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
+import { PaperPlaneTiltIcon } from '@phosphor-icons/react';
 import { errorMessage } from '../../shared/api/errors';
 import { AppButton } from '../../shared/ui';
 
@@ -20,6 +21,7 @@ export function CommentInput({ onSubmit, disabledReason }: {
     const [text, setText] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const errorId = useId();
     const length = textLength(text);
 
     async function submit(event: FormEvent) {
@@ -42,22 +44,29 @@ export function CommentInput({ onSubmit, disabledReason }: {
     return (
         <form className="comment-input" onSubmit={submit}>
             <textarea
+                name="comment"
                 aria-label="Viết bình luận"
-                placeholder={disabledReason || 'Viết bình luận… (chữ, link, emoji)'}
+                aria-describedby={error ? errorId : undefined}
+                placeholder={disabledReason || 'Viết bình luận…'}
                 rows={2}
                 value={text}
                 disabled={!!disabledReason}
                 onChange={(e) => setText(e.target.value)}
             />
-            <div className="row between">
-                <small className={length > COMMENT_MAX ? 'field-error' : ''}>
+            <div className="comment-input-foot">
+                <small className={length > COMMENT_MAX ? 'num field-error' : 'num'}>
                     {length}/{COMMENT_MAX}
                 </small>
                 <AppButton type="submit" loading={busy} disabled={!!disabledReason || !text.trim() || length > COMMENT_MAX}>
-                    Gửi
+                    {!busy && <PaperPlaneTiltIcon size={18} aria-hidden />}
+                    Gửi bình luận
                 </AppButton>
             </div>
-            {error && <p className="field-error">{error}</p>}
+            {error && (
+                <p className="field-error" id={errorId} role="alert">
+                    {error}
+                </p>
+            )}
         </form>
     );
 }

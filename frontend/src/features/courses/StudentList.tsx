@@ -7,10 +7,10 @@ import { Avatar } from '../../shared/ui';
 export function StudentList({ students }: { students: UserBrief[] }) {
     const ChatButton = integration.ChatButton;
     return (
-        <ul className="list">
+        <ul className="sheet">
             {students.map((student) => (
-                <li key={student.id} className="card row between">
-                    <Link to={`/profile/${student.id}`} className="row person">
+                <li key={student.id} className="sheet-row">
+                    <Link to={`/profile/${student.id}`} className="person">
                         <Avatar src={student.avatar} name={student.name} />
                         <strong>{student.name || 'Người dùng'}</strong>
                     </Link>

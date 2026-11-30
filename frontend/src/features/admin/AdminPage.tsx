@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useState, type KeyboardEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowClockwiseIcon, LockSimpleIcon, LockSimpleOpenIcon, TrashIcon } from '@phosphor-icons/react';
 import { errorMessage } from '../../shared/api/errors';
 import type { PostSummary } from '../../shared/api/types';
 import { usePagedList } from '../../shared/hooks/usePagedList';
 import { RoleBadge } from '../../shared/permissions/RoleBadge';
 import { deletePost, listPosts } from '../../shared/posts/api';
 import { useSession } from '../../shared/session/session';
-import { AppButton, EmptyState, ErrorBanner, ListStatus, Loading, PageHeader } from '../../shared/ui';
+import { AppButton, Avatar, EmptyState, ErrorBanner, ListStatus, Loading, PageHeader } from '../../shared/ui';
 import { approveEnrollment, listCourses, listEnrollmentRequests, listStudents } from '../courses/api';
+import { formatDateTime } from '../../shared/format/date';
 import { listAccounts, listReports, setAccountStatus, type AdminAccount } from './api';
 import { AdminActionModal } from './AdminActionModal';
 import { AdminTable } from './AdminTable';
+import './admin.css';
 
 type Pending = { title: string; message: string; confirmLabel: string; danger?: boolean; run: () => Promise<void> };
 
@@ -54,40 +57,68 @@ function AccountsTab() {
 
     return (
         <>
-            <div className="row between">
-                <input aria-label="Lọc tài khoản" placeholder="Lọc theo tên / SĐT" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <div className="admin-toolbar">
+                <input
+                    type="search"
+                    name="account-filter"
+                    autoComplete="off"
+                    aria-label="Lọc tài khoản"
+                    placeholder="Tên, số điện thoại…"
+                    value={filter}
+                    onChange={(e) => setFilter(e.target.value)}
+                />
                 <AppButton variant="secondary" loading={loading} onClick={reload}>
+                    {!loading && <ArrowClockwiseIcon size={18} aria-hidden />}
                     Làm mới
                 </AppButton>
             </div>
             <ErrorBanner message={error} onRetry={reload} />
             {loading && accounts.length === 0 && <Loading />}
-            {!loading && !error && rows.length === 0 && <EmptyState message="Không có tài khoản." />}
+            {!loading && !error && rows.length === 0 && (
+                <EmptyState message={needle ? `Không có tài khoản nào khớp “${filter.trim()}”.` : 'Chưa có tài khoản.'} />
+            )}
+            {rows.length > 0 && <p className="admin-count">{rows.length} tài khoản</p>}
             <AdminTable
+                label="Danh sách tài khoản"
                 rows={rows}
                 rowKey={(a) => a.id}
                 columns={[
-                    { header: 'Tên', render: (a) => <Link to={`/profile/${a.id}`}>{a.username || '(chưa đặt tên)'}</Link> },
-                    { header: 'SĐT', render: (a) => a.phonenumber },
+                    {
+                        header: 'Tên',
+                        render: (a) => (
+                            <Link to={`/profile/${a.id}`} className="person">
+                                <Avatar src={a.avatar} name={a.username || a.phonenumber} size={28} />
+                                <strong>{a.username || '(chưa đặt tên)'}</strong>
+                            </Link>
+                        ),
+                    },
+                    { header: 'Số điện thoại', render: (a) => <span className="num">{a.phonenumber}</span> },
                     { header: 'Vai trò', render: (a) => <RoleBadge role={a.role} /> },
                     {
                         header: 'Trạng thái',
-                        render: (a) => (
-                            <span className={`badge badge-${a.status === 'LOCKED' ? 'error' : 'success'}`}>{a.status}</span>
-                        ),
+                        render: (a) =>
+                            a.status === 'LOCKED' ? (
+                                <span className="badge badge-error">Đã khóa</span>
+                            ) : (
+                                <span className="badge badge-success">Đang hoạt động</span>
+                            ),
                     },
                 ]}
                 actions={(a) => {
                     const locked = a.status === 'LOCKED';
+                    const name = a.username || a.phonenumber;
                     return (
                         <AppButton
                             variant={locked ? 'secondary' : 'danger'}
                             disabled={a.id === me}
+                            title={a.id === me ? 'Không thể khóa tài khoản đang đăng nhập' : undefined}
                             onClick={() =>
                                 ask({
                                     title: locked ? 'Mở khóa tài khoản' : 'Khóa tài khoản',
-                                    message: `${locked ? 'Mở khóa' : 'Khóa'} tài khoản ${a.username || a.phonenumber}?`,
-                                    confirmLabel: locked ? 'Mở khóa' : 'Khóa',
+                                    message: locked
+                                        ? `Mở khóa tài khoản ${name}?`
+                                        : `Khóa tài khoản ${name}? Người này sẽ không dùng được app cho tới khi được mở khóa.`,
+                                    confirmLabel: locked ? 'Mở khóa' : 'Khóa tài khoản',
                                     danger: !locked,
                                     run: async () => {
                                         await setAccountStatus(a.id, locked ? 'ACTIVE' : 'LOCKED');
@@ -96,6 +127,7 @@ function AccountsTab() {
                                 })
                             }
                         >
+                            {locked ? <LockSimpleOpenIcon size={16} aria-hidden /> : <LockSimpleIcon size={16} aria-hidden />}
                             {locked ? 'Mở khóa' : 'Khóa'}
                         </AppButton>
                     );
@@ -111,21 +143,30 @@ function PostsTab() {
     const { ask, modal } = useConfirm();
     return (
         <>
-            <p className="muted">
-                Backend chưa có API khóa/mở bài nên chỉ xóa được. Danh sách không gồm bài của người có quan hệ chặn với bạn.
+            <p className="admin-note">
+                Máy chủ chưa hỗ trợ khóa hoặc mở bài nên hiện chỉ xóa được. Danh sách không gồm bài của người có quan hệ chặn với bạn.
             </p>
             <AdminTable
+                label="Danh sách bài viết"
                 rows={list.items}
                 rowKey={(p) => p.id}
                 columns={[
                     { header: 'Người đăng', render: (p) => <Link to={`/profile/${p.author.id}`}>{p.author.name}</Link> },
-                    { header: 'Nội dung', render: (p) => short(p.described) || '(không có)' },
-                    { header: 'Video', render: (p) => p.videos.length },
-                    { header: 'Trạng thái', render: (p) => (p.canComment ? 'Đang mở' : 'Đã khóa') },
+                    { header: 'Nội dung', render: (p) => (p.described ? <span className="cell-text">{short(p.described)}</span> : <span className="muted">(không có)</span>) },
+                    { header: 'Video', render: (p) => <span className="num">{p.videos.length}</span> },
+                    {
+                        header: 'Trạng thái',
+                        render: (p) =>
+                            p.canComment ? (
+                                <span className="badge badge-success">Đang mở</span>
+                            ) : (
+                                <span className="badge badge-error">Đã khóa</span>
+                            ),
+                    },
                 ]}
                 actions={(p) => (
                     <>
-                        <AppButton variant="secondary" disabled title="Backend chưa có API khóa/mở bài">
+                        <AppButton variant="secondary" disabled title="Máy chủ chưa hỗ trợ khóa hoặc mở bài">
                             {p.canComment ? 'Khóa' : 'Mở'}
                         </AppButton>
                         <AppButton
@@ -133,8 +174,8 @@ function PostsTab() {
                             onClick={() =>
                                 ask({
                                     title: 'Xóa bài viết',
-                                    message: `Xóa vĩnh viễn bài của ${p.author.name}?`,
-                                    confirmLabel: 'Xóa',
+                                    message: `Bài viết của ${p.author.name} sẽ bị xóa vĩnh viễn.`,
+                                    confirmLabel: 'Xóa bài',
                                     danger: true,
                                     run: async () => {
                                         await deletePost(p.id);
@@ -143,6 +184,7 @@ function PostsTab() {
                                 })
                             }
                         >
+                            <TrashIcon size={16} aria-hidden />
                             Xóa
                         </AppButton>
                     </>
@@ -160,14 +202,15 @@ function ReportsTab() {
     return (
         <>
             <AdminTable
+                label="Danh sách báo cáo"
                 rows={list.items}
                 rowKey={(r) => r.id}
                 columns={[
-                    { header: 'Người báo cáo', render: (r) => <Link to={`/profile/${r.reporter.id}`}>{r.reporter.username || '—'}</Link> },
+                    { header: 'Người báo cáo', render: (r) => <Link to={`/profile/${r.reporter.id}`}>{r.reporter.username || '(không rõ)'}</Link> },
                     { header: 'Lý do', render: (r) => r.subject },
-                    { header: 'Chi tiết', render: (r) => r.details },
-                    { header: 'Bài bị báo cáo', render: (r) => short(r.post.content) || r.post.id },
-                    { header: 'Thời gian', render: (r) => new Date(r.created).toLocaleString('vi-VN') },
+                    { header: 'Chi tiết', render: (r) => <span className="cell-text">{r.details}</span> },
+                    { header: 'Bài bị báo cáo', render: (r) => short(r.post.content) || <code>{r.post.id}</code> },
+                    { header: 'Thời gian', render: (r) => <span className="cell-date">{formatDateTime(r.created)}</span> },
                 ]}
                 actions={(r) => (
                     <AppButton
@@ -175,7 +218,7 @@ function ReportsTab() {
                         onClick={() =>
                             ask({
                                 title: 'Xóa bài bị báo cáo',
-                                message: 'Xóa vĩnh viễn bài viết này? Mọi báo cáo của bài cũng bị xóa.',
+                                message: 'Bài viết này sẽ bị xóa vĩnh viễn, mọi báo cáo của bài cũng bị xóa.',
                                 confirmLabel: 'Xóa bài',
                                 danger: true,
                                 run: async () => {
@@ -186,11 +229,12 @@ function ReportsTab() {
                             })
                         }
                     >
+                        <TrashIcon size={16} aria-hidden />
                         Xóa bài
                     </AppButton>
                 )}
             />
-            <ListStatus {...list} count={list.items.length} emptyMessage="Không có báo cáo." onRetry={list.refresh} onLoadMore={list.loadMore} />
+            <ListStatus {...list} count={list.items.length} emptyMessage="Không có báo cáo nào cần xử lý." onRetry={list.refresh} onLoadMore={list.loadMore} />
             {modal}
         </>
     );
@@ -200,14 +244,15 @@ function CoursesTab() {
     const list = usePagedList({ key: 'admin-courses', fetchPage: listCourses, getId: (c) => c.teacherId });
     return (
         <>
-            <p className="muted">Mỗi khóa học là một giảng viên. Chỉ hiện giảng viên đã có bài đăng.</p>
+            <p className="admin-note">Mỗi khóa học là một giảng viên. Chỉ hiện giảng viên đã có bài đăng.</p>
             <AdminTable
+                label="Danh sách khóa học"
                 rows={list.items}
                 rowKey={(c) => c.teacherId}
                 columns={[
                     { header: 'Giảng viên', render: (c) => <Link to={`/profile/${c.teacherId}`}>{c.teacherName}</Link> },
-                    { header: 'Mô tả', render: (c) => short(c.description) },
-                    { header: 'Course ID', render: (c) => <code>{c.teacherId}</code> },
+                    { header: 'Mô tả', render: (c) => <span className="cell-text">{short(c.description)}</span> },
+                    { header: 'Mã khóa học', render: (c) => <code translate="no">{c.teacherId}</code> },
                 ]}
             />
             <ListStatus {...list} count={list.items.length} emptyMessage="Chưa có khóa học." onRetry={list.refresh} onLoadMore={list.loadMore} />
@@ -224,7 +269,7 @@ function EnrollmentList({ teacherId, mine }: { teacherId: string; mine: boolean 
     const decide = (studentId: string, name: string, accept: boolean) =>
         ask({
             title: accept ? 'Duyệt yêu cầu' : 'Từ chối yêu cầu',
-            message: `${accept ? 'Duyệt' : 'Từ chối'} yêu cầu của ${name}?`,
+            message: `${accept ? 'Duyệt' : 'Từ chối'} yêu cầu đăng ký của ${name}?`,
             confirmLabel: accept ? 'Duyệt' : 'Từ chối',
             danger: !accept,
             run: async () => {
@@ -238,11 +283,12 @@ function EnrollmentList({ teacherId, mine }: { teacherId: string; mine: boolean 
         <>
             <h3>Đang chờ duyệt</h3>
             <AdminTable
+                label="Yêu cầu đang chờ duyệt"
                 rows={requests.items}
                 rowKey={(r) => r.studentId}
                 columns={[
                     { header: 'Học viên', render: (r) => <Link to={`/profile/${r.studentId}`}>{r.name}</Link> },
-                    { header: 'Gửi lúc', render: (r) => (r.created ? new Date(r.created).toLocaleString('vi-VN') : '') },
+                    { header: 'Gửi lúc', render: (r) => <span className="cell-date">{formatDateTime(r.created)}</span> },
                 ]}
                 actions={(r) => (
                     <>
@@ -255,9 +301,10 @@ function EnrollmentList({ teacherId, mine }: { teacherId: string; mine: boolean 
                     </>
                 )}
             />
-            <ListStatus {...requests} count={requests.items.length} emptyMessage="Không có yêu cầu." onRetry={requests.refresh} onLoadMore={requests.loadMore} />
+            <ListStatus {...requests} count={requests.items.length} emptyMessage="Không có yêu cầu đang chờ." onRetry={requests.refresh} onLoadMore={requests.loadMore} />
             <h3>Đã tham gia</h3>
             <AdminTable
+                label="Học viên đã tham gia"
                 rows={students.items}
                 rowKey={(s) => s.id}
                 columns={[{ header: 'Học viên', render: (s) => <Link to={`/profile/${s.id}`}>{s.name || s.id}</Link> }]}
@@ -274,9 +321,9 @@ function EnrollmentsTab() {
     const [teacherId, setTeacherId] = useState(me);
     return (
         <>
-            <div className="field">
+            <div className="field admin-teacher">
                 <label htmlFor="admin-teacher">Giảng viên</label>
-                <select id="admin-teacher" value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
+                <select id="admin-teacher" name="teacher" value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
                     <option value={me}>Tôi</option>
                     {accounts
                         .filter((a) => a.role === 'GV' && a.id !== me)
@@ -288,7 +335,7 @@ function EnrollmentsTab() {
                 </select>
             </div>
             <ErrorBanner message={error} onRetry={reload} />
-            {teacherId !== me && <p className="muted">Backend chỉ cho giảng viên duyệt yêu cầu của chính mình.</p>}
+            {teacherId !== me && <p className="admin-note">Máy chủ chỉ cho giảng viên duyệt yêu cầu của chính mình.</p>}
             <EnrollmentList key={teacherId} teacherId={teacherId} mine={teacherId === me} />
         </>
     );
@@ -299,23 +346,60 @@ const TABS = {
     posts: { label: 'Bài viết', Component: PostsTab },
     reports: { label: 'Báo cáo', Component: ReportsTab },
     courses: { label: 'Khóa học', Component: CoursesTab },
-    enrollments: { label: 'Enrollment', Component: EnrollmentsTab },
+    enrollments: { label: 'Đăng ký khóa', Component: EnrollmentsTab },
 };
+type TabKey = keyof typeof TABS;
+const TAB_KEYS = Object.keys(TABS) as TabKey[];
 
 export function AdminPage() {
-    const [tab, setTab] = useState<keyof typeof TABS>('accounts');
+    // Tab nằm trên URL (?tab=reports) để gửi link và quay lại đúng chỗ
+    const [params, setParams] = useSearchParams();
+    const requested = params.get('tab');
+    const tab = TAB_KEYS.find((key) => key === requested) ?? 'accounts';
+    const select = (key: TabKey) => setParams(key === 'accounts' ? {} : { tab: key }, { replace: true });
     const { Component } = TABS[tab];
+
+    // Màn hẹp: hàng tab cuộn ngang, mở bằng link thì tab đang chọn vẫn phải thấy
+    useEffect(() => {
+        document.getElementById(`admin-tab-${tab}`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }, [tab]);
+
+    function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+        const at = TAB_KEYS.indexOf(tab);
+        const next = {
+            ArrowRight: (at + 1) % TAB_KEYS.length,
+            ArrowLeft: (at + TAB_KEYS.length - 1) % TAB_KEYS.length,
+            Home: 0,
+            End: TAB_KEYS.length - 1,
+        }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        select(TAB_KEYS[next]);
+        event.currentTarget.querySelectorAll('button')[next]?.focus();
+    }
+
     return (
         <section>
             <PageHeader title="Quản trị" />
-            <div className="tabs" role="tablist">
-                {Object.entries(TABS).map(([key, { label }]) => (
-                    <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key as keyof typeof TABS)}>
-                        {label}
+            <div className="tabs" role="tablist" aria-label="Mục quản trị" onKeyDown={onKeyDown}>
+                {TAB_KEYS.map((key) => (
+                    <button
+                        key={key}
+                        id={`admin-tab-${key}`}
+                        type="button"
+                        role="tab"
+                        aria-selected={tab === key}
+                        aria-controls="admin-panel"
+                        tabIndex={tab === key ? 0 : -1}
+                        onClick={() => select(key)}
+                    >
+                        {TABS[key].label}
                     </button>
                 ))}
             </div>
-            <Component />
+            <div id="admin-panel" role="tabpanel" aria-labelledby={`admin-tab-${tab}`}>
+                <Component />
+            </div>
         </section>
     );
 }

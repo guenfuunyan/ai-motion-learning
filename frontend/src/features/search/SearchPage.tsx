@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowClockwiseIcon, ClockCounterClockwiseIcon, XIcon } from '@phosphor-icons/react';
 import { errorMessage } from '../../shared/api/errors';
 import type { PostSummary, UserBrief } from '../../shared/api/types';
 import { usePagedList } from '../../shared/hooks/usePagedList';
@@ -8,6 +9,7 @@ import { AppButton, Avatar, ErrorBanner, ListStatus, PageHeader } from '../../sh
 import { PostItem } from '../interactions/PostItem';
 import { deleteAllSavedSearches, deleteSavedSearch, getSavedSearches, search, type SavedSearch, type SearchQuery } from './api';
 import { SearchBar } from './SearchBar';
+import './search.css';
 
 function SearchResults({ query }: { query: SearchQuery }) {
     const [users, setUsers] = useState<UserBrief[]>([]);
@@ -22,23 +24,30 @@ function SearchResults({ query }: { query: SearchQuery }) {
     });
     return (
         <>
-            <div className="row end">
-                <AppButton variant="secondary" loading={list.loading} onClick={list.refresh}>
+            <div className="section-head">
+                <h2>Kết quả cho “{query.keyword}”</h2>
+                <AppButton variant="link" loading={list.loading} onClick={list.refresh}>
+                    {!list.loading && <ArrowClockwiseIcon size={18} aria-hidden />}
                     Làm mới
                 </AppButton>
             </div>
             {users.length > 0 && (
-                <div className="card">
-                    <h2>Người dùng</h2>
-                    {users.map((u) => (
-                        <Link key={u.id} to={`/profile/${u.id}`} className="row person">
-                            <Avatar src={u.avatar} name={u.name} />
-                            <strong>{u.name}</strong>
-                            <RoleBadge role={u.role} />
-                        </Link>
-                    ))}
-                </div>
+                <>
+                    <h3>Người dùng</h3>
+                    <ul className="sheet">
+                        {users.map((u) => (
+                            <li key={u.id} className="sheet-row">
+                                <Link to={`/profile/${u.id}`} className="person">
+                                    <Avatar src={u.avatar} name={u.name} />
+                                    <strong>{u.name}</strong>
+                                </Link>
+                                <RoleBadge role={u.role} />
+                            </li>
+                        ))}
+                    </ul>
+                </>
             )}
+            {users.length > 0 && list.items.length > 0 && <h3>Bài viết</h3>}
             <div className="list">
                 {list.items.map((post) => (
                     <PostItem key={post.id} post={post} />
@@ -47,7 +56,7 @@ function SearchResults({ query }: { query: SearchQuery }) {
             <ListStatus
                 {...list}
                 count={list.items.length + users.length}
-                emptyMessage="Không tìm thấy kết quả."
+                emptyMessage="Không tìm thấy kết quả. Thử từ khóa khác hoặc ngắn hơn."
                 onRetry={list.refresh}
                 onLoadMore={list.loadMore}
             />
@@ -57,6 +66,7 @@ function SearchResults({ query }: { query: SearchQuery }) {
 
 function SearchHistory({ onPick }: { onPick: (keyword: string) => void }) {
     const [history, setHistory] = useState<SavedSearch[]>([]);
+    const [loaded, setLoaded] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
 
@@ -70,6 +80,7 @@ function SearchHistory({ onPick }: { onPick: (keyword: string) => void }) {
             setError(errorMessage(e));
         } finally {
             setBusy(false);
+            setLoaded(true);
         }
     }, []);
     useEffect(() => void run(), [run]);
@@ -78,25 +89,28 @@ function SearchHistory({ onPick }: { onPick: (keyword: string) => void }) {
     const groups = new Map<string, string[]>();
     for (const h of history) groups.set(h.keyword, [...(groups.get(h.keyword) ?? []), h.id]);
 
-    if (groups.size === 0 && !error) return null;
+    if (groups.size === 0 && !error) {
+        return loaded ? <p className="search-hint">Gõ tên động tác, bài tập hoặc người dùng để bắt đầu.</p> : null;
+    }
     return (
-        <div className="card">
-            <div className="row between">
+        <>
+            <div className="section-head">
                 <h2>Tìm kiếm gần đây</h2>
                 <AppButton variant="link" disabled={busy || groups.size === 0} onClick={() => run(deleteAllSavedSearches)}>
                     Xóa tất cả
                 </AppButton>
             </div>
             <ErrorBanner message={error} onRetry={() => run()} />
-            <ul className="list">
+            <ul className="sheet">
                 {[...groups].map(([keyword, ids]) => (
-                    <li key={keyword} className="row between">
-                        <AppButton variant="link" onClick={() => onPick(keyword)}>
-                            {keyword}
-                        </AppButton>
+                    <li key={keyword} className="sheet-row history-row">
+                        <button type="button" className="history-pick" onClick={() => onPick(keyword)}>
+                            <ClockCounterClockwiseIcon size={18} aria-hidden />
+                            <span>{keyword}</span>
+                        </button>
                         <AppButton
                             variant="link"
-                            aria-label={`Xóa "${keyword}"`}
+                            aria-label={`Xóa “${keyword}” khỏi lịch sử`}
                             disabled={busy}
                             onClick={() =>
                                 run(async () => {
@@ -104,12 +118,12 @@ function SearchHistory({ onPick }: { onPick: (keyword: string) => void }) {
                                 })
                             }
                         >
-                            ✕
+                            <XIcon size={18} aria-hidden />
                         </AppButton>
                     </li>
                 ))}
             </ul>
-        </div>
+        </>
     );
 }
 

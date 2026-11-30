@@ -30,9 +30,17 @@ export function VerifyCodeForm(props: { initialPhone?: string; initialCode?: str
         }
     }
 
-    function submit(event: FormEvent) {
+    function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        if (!code.trim()) return setError('Vui lòng nhập mã xác minh.');
+        const focus = (name: string) => event.currentTarget.querySelector<HTMLInputElement>(`input[name="${name}"]`)?.focus();
+        if (phoneError) {
+            setTouched(true);
+            return focus('phonenumber');
+        }
+        if (!code.trim()) {
+            focus('code');
+            return setError('Vui lòng nhập mã xác minh.');
+        }
         void run('check', () => checkVerifyCode(phone, code.trim(), props.roleHint));
     }
 
@@ -40,23 +48,39 @@ export function VerifyCodeForm(props: { initialPhone?: string; initialCode?: str
         <form onSubmit={submit} noValidate>
             <AppInput
                 label="Số điện thoại"
+                name="phonenumber"
+                type="tel"
                 inputMode="numeric"
+                autoComplete="username"
+                spellCheck={false}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value.trim())}
                 error={touched ? phoneError : ''}
             />
-            <AppInput label="Mã xác minh" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} />
+            <AppInput
+                label="Mã xác minh"
+                name="code"
+                autoComplete="one-time-code"
+                spellCheck={false}
+                maxLength={6}
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+            />
             {serverCode && (
                 <Notice>
-                    Mã từ server (chưa có SMS): <strong>{serverCode}</strong>
+                    Chưa có SMS, mã của bạn từ máy chủ là{' '}
+                    <strong className="verify-code" translate="no">
+                        {serverCode}
+                    </strong>
                 </Notice>
             )}
             <ErrorBanner message={error} />
-            <AppButton type="submit" loading={busy === 'check'}>
+            <AppButton type="submit" className="btn-block" loading={busy === 'check'}>
                 Xác minh
             </AppButton>
             <AppButton
                 variant="link"
+                className="btn-block"
                 loading={busy === 'resend'}
                 onClick={() => run('resend', async () => setServerCode((await getVerifyCode(phone)).verifyCode))}
             >

@@ -6,30 +6,53 @@ import type { PostCardProps } from '../../integration/contracts';
 import type { PostSummary } from '../../shared/api/types';
 import { RoleBadge } from '../../shared/permissions/RoleBadge';
 import { Avatar } from '../../shared/ui';
+import { formatDateTime } from '../../shared/format/date';
 import { PostInteractions } from './PostInteractions';
+import './interactions.css';
+
+/** video[0] là góc trái, video[1] là góc phải (video_indices trong docx). */
+const ANGLES = ['Góc trái', 'Góc phải'];
 
 function PostPreview({ post, actions, extra }: PostCardProps) {
+    const twoAngles = post.videos.length > 1;
+    const created = formatDateTime(post.created);
     return (
         <article className="card post">
-            <header className="row">
+            <header className="post-head">
                 <Avatar src={post.author.avatar} name={post.author.name} />
-                <div>
-                    <Link to={`/profile/${post.author.id}`}>
-                        <strong>{post.author.name}</strong>
-                    </Link>{' '}
-                    <RoleBadge role={post.author.role} />
-                    {post.created && <small>{new Date(post.created).toLocaleString('vi-VN')}</small>}
+                <div className="person-text">
+                    <span className="post-author">
+                        <Link to={`/profile/${post.author.id}`}>
+                            <strong>{post.author.name}</strong>
+                        </Link>
+                        <RoleBadge role={post.author.role} />
+                    </span>
+                    {created && (
+                        <small>
+                            <time dateTime={post.created}>{created}</time>
+                        </small>
+                    )}
                 </div>
             </header>
             {post.described && <p className="described">{post.described}</p>}
             {post.videos.length > 0 && (
-                <div className={`videos ${post.videos.length > 1 ? 'two' : ''}`}>
-                    {post.videos.map((video) => (
-                        <video key={video.url} src={video.url} poster={video.thumb || undefined} controls preload="metadata" />
+                <div className={twoAngles ? 'stage stage-two' : 'stage'}>
+                    {post.videos.map((video, i) => (
+                        <div className="stage-half" key={video.url}>
+                            {twoAngles && ANGLES[i] && <span className="stage-label">{ANGLES[i]}</span>}
+                            <video
+                                src={video.url}
+                                poster={video.thumb || undefined}
+                                controls
+                                playsInline
+                                preload="metadata"
+                                aria-label={`Video ${twoAngles && ANGLES[i] ? `${ANGLES[i].toLowerCase()} ` : ''}của ${post.author.name}`}
+                            />
+                        </div>
                     ))}
                 </div>
             )}
-            {extra}
+            {extra && <div className="post-extra">{extra}</div>}
             {actions}
         </article>
     );

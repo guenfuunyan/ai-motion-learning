@@ -1,0 +1,17 @@
+/* Danh sách khóa: mỗi dòng là khung hai góc, thông tin, thao tác */
+.sheet-row.course-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'thumb info action'; column-gap: 16px; row-gap: 8px; align-items: center; }
+.course-row .stage-thumb { grid-area: thumb; }
+.course-row .stage-empty { display: flex; align-items: center; justify-content: center; color: var(--stage-muted); }
+.course-info { grid-area: info; min-width: 0; }
+.course-info .person { gap: 8px; }
+.course-desc { display: -webkit-box; margin: 6px 0 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--fs-sm); color: var(--color-text-secondary); }
+.course-action { grid-area: action; justify-self: end; max-width: 14rem; text-align: right; }
+
+@media (max-width: 599px) {
+    .sheet-row.course-row { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'thumb info' 'thumb action'; column-gap: 12px; align-items: start; padding: 14px 12px; }
+    .course-row .stage-thumb { width: 5.5rem; }
+    .course-action { justify-self: start; max-width: none; text-align: left; }
+}
+
+.request-actions { display: flex; gap: 8px; }
+.person-row-error { flex-basis: 100%; margin: 0; }
