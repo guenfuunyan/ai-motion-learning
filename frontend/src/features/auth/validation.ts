@@ -28,6 +28,12 @@ export function validateUsername(name: string, phone = ''): string {
     return '';
 }
 
+export function validateCover(file: File): string {
+    if (!file.type.startsWith('image/')) return 'Ảnh bìa phải là file ảnh.';
+    if (file.size > 5 * 1024 * 1024) return 'Ảnh tối đa 5 MB.';
+    return '';
+}
+
 export function validateAvatar(file: File): string {
     if (!file.type.startsWith('image/')) return 'Ảnh đại diện phải là file ảnh.';
     if (file.size > 5 * 1024 * 1024) return 'Ảnh tối đa 5 MB.';

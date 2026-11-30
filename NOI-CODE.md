@@ -256,7 +256,9 @@ Mặc định `POST` JSON, `token` nằm **trong body** do `apiRequest` tự g�
 | `login` (không token) | `phonenumber, password, devtoken` | `login` (như trên) |
 | `logout` | | `logout` (như trên) |
 | `change_info_after_signup` (multipart) | `username, avatar?` | `changeInfoAfterSignup` (như trên) |
+| `change_password` | `password, newPassword` | `changePassword` (như trên) |
 | `get_user_info` | `userId?` | `getProfile` (`features/profile/api.ts`); `checkVerifyCode` cũng gọi để lấy role |
+| `set_user_info` (multipart) | `description, coverImage?` | `setProfileDetails` (`features/profile/api.ts`) |
 | `get_list_courses` | `index, count` | `listCourses` (`features/courses/api.ts`) |
 | `get_list_courses_of_student` | `index, count, user_id` | `listCoursesOfStudent` (như trên) |
 | `get_list_students` | `index, count, user_id?` | `listStudents` (như trên) |
@@ -291,9 +293,11 @@ Mặc định `POST` JSON, `token` nằm **trong body** do `apiRequest` tự g�
 | Quản lý bài tập (GV) | `/exercises` | `features/exercises/` |
 | Thích, bình luận, báo cáo | dưới mỗi bài | `features/interactions/` |
 | Tìm kiếm và lịch sử | `/search` | `features/search/` |
-| Trang cá nhân, trạng thái đã chặn | `/profile/:userId` | `features/profile/` |
+| Trang cá nhân, trạng thái đã chặn, sửa giới thiệu và ảnh bìa, đổi mật khẩu | `/profile/:userId` | `features/profile/`, `features/auth/ChangePasswordForm.tsx` |
 | Quản trị | `/admin` | `features/admin/` |
 | Giao diện chung của phần trên | mọi màn | `../DESIGN.md`, `styles.css`, `shared/ui/` |
+
+Sửa giới thiệu / ảnh bìa và đổi mật khẩu không có trong docx của ai; làm theo `thông tin chung/FRONTEND_API_EXAMPLES.md`.
 
 ## 8. Backend chạy khác tài liệu (cả nhóm cần biết)
 

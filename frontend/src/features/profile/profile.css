@@ -16,3 +16,4 @@
     .profile-head { gap: 12px; }
     .profile-head > .avatar { width: 56px !important; height: 56px !important; font-size: 1.25rem !important; }
 }
+.profile-form { max-width: 30rem; margin-bottom: 24px; }
