@@ -1,6 +1,7 @@
 // Các lời gọi bài viết mà phần của Dũng cần (bài tập, trang cá nhân, Admin).
 // [NOI:TRONG-07] Nếu Trọng đã có service Newsfeed thì dùng chung một bản.
 import { PAGE_SIZE } from '../../config';
+import { ApiError, Code } from '../api/errors';
 import { apiRequest, orIfNoData } from '../api/http';
 import type { Page, PostSummary } from '../api/types';
 import { toPostSummary, type RawPost } from './normalize';
@@ -18,6 +19,24 @@ export async function listPosts(page: number, userId?: string): Promise<Page<Pos
     );
     // Server có thể lọc bớt bài rỗng nên còn bài nào thì vẫn cho tải tiếp.
     return { items: data.posts.map(toPostSummary), hasMore: data.posts.length >= PAGE_SIZE };
+}
+
+export async function getPost(postId: string): Promise<PostSummary> {
+    // user_id là chế độ xem thay chỉ dành cho giảng viên. Các màn này xem bằng token hiện tại.
+    const data = await apiRequest<RawPost | { post: RawPost }>('get_post', {
+        body: { id: postId },
+    });
+    const raw = data && typeof data === 'object' && ('post' in data ? data.post : data);
+    if (!raw || (raw.post_id ?? raw.id) !== postId) throw new ApiError(Code.BAD_RESPONSE);
+    return toPostSummary(raw);
+}
+
+export async function checkNewItems(latestPostId: string): Promise<boolean> {
+    const data = await apiRequest<{ new_items: string }>('check_new_item', {
+        auth: false,
+        body: { last_id: latestPostId, category_id: '' },
+    });
+    return Number(data.new_items) > 0;
 }
 
 // [NOI:BE-02] Route này của backend không nhận token (xem phần cảnh báo bảo mật trong NOI-CODE.md).

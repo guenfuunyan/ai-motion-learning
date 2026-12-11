@@ -3,27 +3,35 @@
 // Import component của bạn rồi gán vào đúng ô. Ô bỏ trống -> app dùng bản tạm hoặc ẩn nút.
 // Tìm mọi điểm nối:  grep -rn "\[NOI:" src      hoặc   npm run noi
 // =====================================================================================
+import { NewspaperIcon } from '@phosphor-icons/react';
+import { ExerciseForm } from '../features/exercises/ExerciseForm';
+import { SubmitExerciseButton } from '../features/exercises/SubmitExerciseButton';
+import { EditPostButton } from '../features/newsfeed/ExerciseEditor';
+import { NewsfeedPage } from '../features/newsfeed/NewsfeedPage';
+import { PostCard } from '../features/newsfeed/PostCard';
+import { PostDetailPage } from '../features/newsfeed/PostDetailPage';
 import type { Integration } from './contracts';
 
 export const integration: Integration = {
-    // [NOI:TRONG-05] Newsfeed: thêm route '/feed' bên dưới rồi đổi homePath thành '/feed'.
-    homePath: '/courses',
+    // [NOI:TRONG-05] Bảng tin là trang chính sau đăng nhập.
+    homePath: '/feed',
 
     routes: [
-        // [NOI:TRONG-05] { path: '/feed', element: <NewsfeedPage />, navLabel: 'Bảng tin' },
+        { path: '/feed', element: <NewsfeedPage />, navLabel: 'Bảng tin', navIcon: <NewspaperIcon size={20} aria-hidden /> },
+        { path: '/posts/:postId', element: <PostDetailPage /> },
         // [NOI:NHAN-07] { path: '/chat', element: <ChatPage />, navLabel: 'Tin nhắn' },
         // [NOI:NHAN-07] { path: '/notifications', element: <NotificationsPage />, navLabel: 'Thông báo' },
         // [NOI:NHAN-07] { path: '/settings', element: <PushSettingsPage />, navLabel: 'Cài đặt' },
     ],
 
-    // [NOI:TRONG-01] PostCard: PostCard,
-    PostCard: undefined,
-    // [NOI:TRONG-02] ExerciseForm: form đăng/sửa dùng uploader video của Trọng.
-    ExerciseForm: undefined,
+    // [NOI:TRONG-01] Thẻ bài viết dùng chung trong bảng tin, chi tiết, hồ sơ và tìm kiếm.
+    PostCard,
+    // [NOI:TRONG-02] Form đăng/sửa dùng chung trình chọn video.
+    ExerciseForm,
     // [NOI:TRONG-03] SubmitExerciseButton: nút "Nộp bài" (add_post có exercise_id).
-    SubmitExerciseButton: undefined,
+    SubmitExerciseButton,
     // [NOI:TRONG-04] EditPostButton: nút "Sửa bài" ở trang cá nhân.
-    EditPostButton: undefined,
+    EditPostButton,
 
     // [NOI:NHAN-04] ChatButton: nút "Nhắn tin".
     ChatButton: undefined,
