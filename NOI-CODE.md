@@ -165,9 +165,10 @@ UI chung: `src/shared/ui/index.tsx` là bản **tối thiểu** (`AppButton, App
 | Token push (FCM) | gán `getDeviceToken` trong `registry.tsx`; giá trị được gửi làm `devtoken` khi đăng nhập |
 | Đăng ký token sau đăng nhập | `apiRequest('set_devtoken', { body: { devtype: 1, devtoken } })` (`devtype` là **số**) |
 | Socket / Firebase theo phiên | `subscribeSession(s => (s ? connect(s) : disconnect()))`; backend nhận `userId` trong query lúc handshake |
-| Màn chấm điểm | đặt trong `PostCard` hoặc route riêng; phải **tự gọi `get_comment`** (`getComments` đã lọc mất comment của Hệ thống) |
-| Nút "Chấm lại" | `<Can action="regrade">…</Can>`, gọi `apiRequest('regrade_post', { body: { id: postId } })` |
-| % tiến độ upload | bổ sung `XMLHttpRequest` trong `src/shared/api/http.ts` |
+| Màn chấm điểm | đã nối tại `/posts/:postId`, qua `features/grading/api.ts` và `GradePanel`. `getComments` của phần tương tác vẫn lọc comment Hệ thống. |
+| Nút "Chấm lại" | `GradePanel` gọi `regrade_post`; màn chi tiết xác nhận GV sở hữu bài mẫu trước khi hiện nút. |
+| % tiến độ upload | `apiRequest` dùng `XMLHttpRequest` khi gửi `FormData` và có `onUploadProgress`. Khi gửi xong file, FE tiếp tục chờ phản hồi của Backend. |
+| Báo cáo HTML/ZIP | Cần Backend cung cấp đường dẫn. API đã đối chiếu trả `score` và `detail_mistakes`, đủ để hiện điểm và biểu đồ sai lệch trái/phải. |
 
 ```ts
 import { apiRequest, orIfNoData, SYSTEM_BOT_ID } from '../../exports';
@@ -280,7 +281,9 @@ Mặc định `POST` JSON, `token` nằm **trong body** do `apiRequest` tự g�
 | `PATCH users/:id` (không token) | `status` | `setAccountStatus` (như trên) |
 | `get_list_reports` | `index` (offset), `count` | `listReports` (như trên) |
 
-**Chưa nối, thuộc người khác:** `get_post`, `check_new_item` (Trọng) · chat, notification, push settings, `set_block`, `get_list_blocks` (Nhân) · `regrade_post`, `set_devtoken`, kết quả chấm AI, `videos/:id/stream`, realtime (Công).
+**Đã nối ở phần Trọng:** `get_post`, `check_new_item`, nộp bài qua `add_post`, đọc kết quả từ `get_comment` và gọi `regrade_post`.
+
+**Chưa nối:** chat, notification, push settings, `set_block`, `get_list_blocks` (Nhân) · `set_devtoken`, `videos/:id/stream`, realtime (Công) · báo cáo HTML/ZIP (chờ hợp đồng Backend).
 
 ## 7. Dũng đã làm gì
 
@@ -332,6 +335,8 @@ Sửa giới thiệu / ảnh bìa và đổi mật khẩu không có trong docx 
 | `add_post` của HV | Phải có `course_id` + `exercise_id`. |
 | `edit_post` | Chỉ GV, và không sửa được khi đã có HV nộp (`1010`). |
 | Dạng bài viết | Danh sách trả `post_id`, `video[]`, `author.username`; không phải `left_video`/`owner`. |
+| `get_post` | Gửi `id` và token hiện tại. `user_id` là chế độ xem thay dành cho GV, gửi trường này với token HV sẽ trả lỗi `1009`. |
+| `check_new_item` | Gửi `last_id` và `category_id` (chuỗi rỗng nếu không lọc). DTO không nhận `token`. Trả `new_items` dạng chuỗi số. |
 | Thời gian | `get_list_posts`, `get_post` trả **giây**; bình luận, tìm kiếm, báo cáo, yêu cầu trả ISO. `toPostSummary` đã đổi cho bài viết. |
 | Phân trang | `index` là số trang; riêng `get_list_reports`, `get_list_blocks` là offset. |
 | `get_list_posts` | Đừng gửi `last_id` cùng `index` > 0: bị nhảy cóc bài. |
@@ -363,6 +368,6 @@ Màn Quản trị đang dựa vào (1)–(3) vì không có route nào khác. FE
 - Quản trị **khóa/mở bài viết**: backend chưa có route, nút đang bị tắt.
 - Quản trị duyệt đăng ký khóa chỉ được cho yêu cầu gửi tới chính tài khoản đó.
 - Pull-to-refresh bằng cử chỉ: chờ `NHAN-06`.
-- Chặn/bỏ chặn, chat, thông báo, nộp bài, chấm điểm: thuộc người khác, mới có ô cắm.
+- Chặn/bỏ chặn, chat, thông báo: mới có ô cắm. Bài nộp và kết quả chấm đã được kiểm thử với API giả lập, cần chạy lại trên môi trường demo thật.
 - Trang cá nhân hiển thị "Đã chặn" thay cho chữ "Blocked" trong `Dũng.docx`.
 - Chưa thử trên điện thoại thật, iOS Safari, Firefox hay trình đọc màn hình.

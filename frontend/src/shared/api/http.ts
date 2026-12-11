@@ -11,6 +11,8 @@ export interface RequestOptions {
     body?: Record<string, unknown>;
     /** Gửi multipart/form-data (upload file). */
     multipart?: boolean;
+    /** Phần trăm dữ liệu đã gửi, chỉ áp dụng khi gửi FormData. */
+    onUploadProgress?: (percent: number) => void;
     /** Tự gắn token vào body. Mặc định true với POST. */
     auth?: boolean;
     /** Dùng token khác token của session (lúc vừa xác minh, chưa có session). */
@@ -27,8 +29,44 @@ function toFormData(fields: Record<string, unknown>) {
     return form;
 }
 
+function sendUpload(url: string, method: string, body: FormData, timeoutMs: number, onProgress: (percent: number) => void) {
+    return new Promise<{ status: number; text: string }>((resolve, reject) => {
+        const request = new XMLHttpRequest();
+        request.upload.onprogress = (event) => {
+            if (event.lengthComputable && event.total > 0) {
+                onProgress(Math.min(100, Math.floor(event.loaded / event.total * 100)));
+            }
+        };
+        request.upload.onload = () => onProgress(100);
+        request.onload = () => resolve({ status: request.status, text: request.responseText });
+        request.onerror = request.onabort = () => reject(new ApiError(Code.NETWORK));
+        request.ontimeout = () => reject(new ApiError(Code.TIMEOUT));
+
+        try {
+            request.open(method, url);
+            request.timeout = timeoutMs;
+            request.send(body);
+        } catch {
+            reject(new ApiError(Code.NETWORK));
+        }
+    });
+}
+
+async function sendRequest(url: string, init: RequestInit, timeoutMs: number) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        const response = await fetch(url, { ...init, signal: controller.signal });
+        return { status: response.status, text: await response.text() };
+    } catch {
+        throw new ApiError(controller.signal.aborted ? Code.TIMEOUT : Code.NETWORK);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 export async function apiRequest<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
-    const { method = 'POST', body, multipart = false, timeoutMs = multipart ? 180_000 : 15_000 } = options;
+    const { method = 'POST', body, multipart = false, onUploadProgress, timeoutMs = multipart ? 180_000 : 15_000 } = options;
     const auth = options.auth ?? method === 'POST';
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new ApiError(Code.OFFLINE);
@@ -48,19 +86,10 @@ export async function apiRequest<T = unknown>(path: string, options: RequestOpti
         }
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    let status: number;
-    let text: string;
-    try {
-        const response = await fetch(`${API_URL}/${path}`, { ...init, signal: controller.signal });
-        status = response.status;
-        text = await response.text();
-    } catch {
-        throw new ApiError(controller.signal.aborted ? Code.TIMEOUT : Code.NETWORK);
-    } finally {
-        clearTimeout(timer);
-    }
+    const url = `${API_URL}/${path}`;
+    const { status, text } = onUploadProgress && init.body instanceof FormData
+        ? await sendUpload(url, method, init.body, timeoutMs, onUploadProgress)
+        : await sendRequest(url, init, timeoutMs);
 
     let json: { code?: unknown; message?: unknown; data?: unknown } | null = null;
     try {
