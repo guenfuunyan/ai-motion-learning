@@ -5,7 +5,7 @@ import { errorMessage } from '../../shared/api/errors';
 import type { PostSummary, UserBrief } from '../../shared/api/types';
 import { usePagedList } from '../../shared/hooks/usePagedList';
 import { RoleBadge } from '../../shared/permissions/RoleBadge';
-import { AppButton, Avatar, ErrorBanner, ListStatus, PageHeader } from '../../shared/ui';
+import { AppButton, Avatar, ErrorBanner, ListStatus, PageHeader, PullToRefresh } from '../../shared/ui';
 import { PostItem } from '../interactions/PostItem';
 import { deleteAllSavedSearches, deleteSavedSearch, getSavedSearches, search, type SavedSearch, type SearchQuery } from './api';
 import { SearchBar } from './SearchBar';
@@ -48,18 +48,20 @@ function SearchResults({ query }: { query: SearchQuery }) {
                 </>
             )}
             {users.length > 0 && list.items.length > 0 && <h3>Bài viết</h3>}
-            <div className="list">
-                {list.items.map((post) => (
-                    <PostItem key={post.id} post={post} />
-                ))}
-            </div>
-            <ListStatus
-                {...list}
-                count={list.items.length + users.length}
-                emptyMessage="Không tìm thấy kết quả. Thử từ khóa khác hoặc ngắn hơn."
-                onRetry={list.refresh}
-                onLoadMore={list.loadMore}
-            />
+            <PullToRefresh onRefresh={list.refresh} refreshing={list.loading}>
+                <div className="list">
+                    {list.items.map((post) => (
+                        <PostItem key={post.id} post={post} />
+                    ))}
+                </div>
+                <ListStatus
+                    {...list}
+                    count={list.items.length + users.length}
+                    emptyMessage="Không tìm thấy kết quả. Thử từ khóa khác hoặc ngắn hơn."
+                    onRetry={list.refresh}
+                    onLoadMore={list.loadMore}
+                />
+            </PullToRefresh>
         </>
     );
 }

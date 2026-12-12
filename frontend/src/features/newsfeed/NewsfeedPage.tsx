@@ -5,7 +5,7 @@ import { usePagedList } from '../../shared/hooks/usePagedList';
 import { can } from '../../shared/permissions/permissions';
 import { checkNewItems, listPosts } from '../../shared/posts/api';
 import { useSession } from '../../shared/session/session';
-import { AppButton, ListStatus, PageHeader } from '../../shared/ui';
+import { AppButton, ListStatus, PageHeader, PullToRefresh } from '../../shared/ui';
 import { EditPostButton, ExerciseEditor } from './ExerciseEditor';
 
 export function NewsfeedPage() {
@@ -56,19 +56,21 @@ export function NewsfeedPage() {
             <PageHeader title="Bảng tin" onRefresh={refresh} refreshing={list.loading}>
                 {canManage && <AppButton onClick={() => setCreating(true)}><PlusIcon size={18} aria-hidden /> Tạo bài tập</AppButton>}
             </PageHeader>
-            {latestPostId && newItemsAfter === latestPostId && (
-                <div className="feed-update">
-                    <AppButton variant="secondary" loading={list.loading} onClick={refresh}>Xem bài mới</AppButton>
+            <PullToRefresh onRefresh={refresh} refreshing={list.loading}>
+                {latestPostId && newItemsAfter === latestPostId && (
+                    <div className="feed-update">
+                        <AppButton variant="secondary" loading={list.loading} onClick={refresh}>Xem bài mới</AppButton>
+                    </div>
+                )}
+                <div className="list">
+                    {list.items.map((post) => (
+                        <PostItem key={post.id} post={post} extra={canManage && post.canEdit && post.author.id === userId
+                            ? <EditPostButton post={post} onDone={list.refresh} />
+                            : undefined} />
+                    ))}
                 </div>
-            )}
-            <div className="list">
-                {list.items.map((post) => (
-                    <PostItem key={post.id} post={post} extra={canManage && post.canEdit && post.author.id === userId
-                        ? <EditPostButton post={post} onDone={list.refresh} />
-                        : undefined} />
-                ))}
-            </div>
-            <ListStatus {...list} count={list.items.length} emptyMessage="Chưa có bài viết." onRetry={list.refresh} onLoadMore={list.loadMore} />
+                <ListStatus {...list} count={list.items.length} emptyMessage="Chưa có bài viết." onRetry={list.refresh} onLoadMore={list.loadMore} />
+            </PullToRefresh>
             {creating && <ExerciseEditor onClose={() => setCreating(false)} onDone={() => { setCreating(false); void refresh(); }} />}
         </section>
     );

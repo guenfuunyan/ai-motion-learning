@@ -17,7 +17,28 @@ export { ReportModal } from './features/interactions/ReportModal';
 export { PostItem } from './features/interactions/PostItem';
 export { createExercise, updateExercise, type ExerciseInput } from './features/exercises/api';
 export { validateVideo, MIN_VIDEO_SECONDS } from './features/exercises/videoCheck';
-export { AppButton, AppInput, Modal, PageHeader, ListStatus, EmptyState, ErrorBanner, Notice, Loading, Avatar } from './shared/ui';
+export {
+    AppButton,
+    AppInput,
+    Avatar,
+    Badge,
+    ConfirmDialog,
+    EmptyState,
+    ErrorBanner,
+    ListStatus,
+    Loading,
+    LoadMoreFooter,
+    Modal,
+    Notice,
+    PageHeader,
+    PullToRefresh,
+    Skeleton,
+    Toggle,
+    showToast,
+    type BadgeVariant,
+    type ToastVariant,
+} from './shared/ui';
+export { readCache, writeCache, removeCache, clearCache } from './shared/cache/cache';
 export { formatDateTime } from './shared/format/date';
 export { SYSTEM_BOT_ID, PAGE_SIZE, API_URL } from './config';
 export type { PostCardProps, ExerciseFormProps, ExtraRoute, Integration } from './integration/contracts';
