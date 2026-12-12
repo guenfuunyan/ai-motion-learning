@@ -1,3 +1,4 @@
+
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -19,6 +20,10 @@ import { usePagedList } from '../../shared/hooks/usePagedList';
 import { useSession } from '../../shared/session/session';
 import { AppButton, Avatar, Badge, ListStatus, PageHeader, PullToRefresh, Skeleton, showToast } from '../../shared/ui';
 import { listNotifications, markNotificationRead, notificationLink, type NotificationItem, type NotificationKind } from './api';
+
+// CONG-03: Import Realtime Hook.
+import { useRealtimeEvent } from '../realtime';
+
 import './notifications.css';
 
 function NotificationIcon({ kind }: { kind: NotificationKind }) {
@@ -48,11 +53,18 @@ export function NotificationsPage() {
     const [markingId, setMarkingId] = useState('');
 
     const cacheKey = `notifications:${userId}:${group}`;
+
     const list = usePagedList({
         key: `${userId}:${group}`,
         cacheKey,
         fetchPage: (page) => listNotifications(page, group),
         getId: (item) => item.id,
+    });
+
+    // CONG-03: Tự động làm mới danh sách thông báo
+    // khi nhận được sự kiện Realtime.
+    useRealtimeEvent('push_notification', () => {
+        void list.refresh();
     });
 
     async function markAsRead(item: NotificationItem) {
@@ -61,7 +73,11 @@ export function NotificationsPage() {
         try {
             await markNotificationRead(item.id);
             list.setItems((prev) => {
-                const updated = prev.map((n) => (n.id === item.id ? { ...n, read: true } : n));
+                const updated = prev.map((n) =>
+                    n.id === item.id
+                        ? { ...n, read: true }
+                        : n
+                );
                 writeCache(cacheKey, updated);
                 return updated;
             });
@@ -98,6 +114,7 @@ export function NotificationsPage() {
                         {list.items.map((item) => {
                             const href = notificationLink(item);
                             const time = formatDateTime(item.created);
+
                             return (
                                 <li key={item.id} className={`sheet-row notif-row ${item.read ? '' : 'is-unread'}`}>
                                     <div className="notif-main">
@@ -108,6 +125,7 @@ export function NotificationsPage() {
                                                 <NotificationIcon kind={item.type} />
                                             </span>
                                         )}
+
                                         <div className="notif-body">
                                             {href ? (
                                                 <Link to={href} className="notif-link" onClick={() => void markAsRead(item)}>
@@ -116,12 +134,14 @@ export function NotificationsPage() {
                                             ) : (
                                                 <p className="notif-text">{item.message}</p>
                                             )}
+
                                             <div className="row notif-meta">
                                                 {time && <small>{time}</small>}
                                                 {!item.read && <Badge variant="gv">Mới</Badge>}
                                             </div>
                                         </div>
                                     </div>
+
                                     {!item.read && (
                                         <AppButton
                                             variant="link"

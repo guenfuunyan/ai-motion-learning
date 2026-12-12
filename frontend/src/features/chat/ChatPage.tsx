@@ -41,6 +41,8 @@ import {
     type ConversationSummary,
 } from './api';
 import { BlockButton } from './BlockButton';
+// CONG-03: Realtime Hook.
+import { useRealtimeEvent } from '../realtime';
 import './chat.css';
 
 interface PendingMessage {
@@ -145,6 +147,15 @@ function ConversationThread({
     useEffect(() => {
         void loadInitial();
     }, [loadInitial]);
+
+    // CONG-03: Cập nhật nội dung hội thoại.
+    useRealtimeEvent('onmessage', () => {
+        void loadInitial();
+    });
+
+    useRealtimeEvent('deletemessage', () => {
+        void loadInitial();
+    });
 
     useLayoutEffect(() => {
         const el = listRef.current;
@@ -459,6 +470,15 @@ export function ChatPage() {
         cacheKey: `conversations:${userId}`,
         fetchPage: listConversations,
         getId: (c) => c.id || c.partnerId,
+    });
+
+    // CONG-03: Cập nhật danh sách hội thoại.
+    useRealtimeEvent('onmessage', () => {
+        void list.refresh();
+    });
+
+    useRealtimeEvent('deletemessage', () => {
+        void list.refresh();
     });
 
     const active = list.items.find(
