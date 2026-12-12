@@ -24,7 +24,7 @@ import type { Role } from './shared/api/types';
 import { isAdmin } from './shared/permissions/permissions';
 import { RoleBadge } from './shared/permissions/RoleBadge';
 import { useSession } from './shared/session/session';
-import { Avatar, Brand, EmptyState, OfflineBanner } from './shared/ui';
+import { Avatar, Brand, EmptyState, OfflineBanner, ToastViewport } from './shared/ui';
 
 /** Chưa đăng nhập mới vào được. */
 function PublicOnly() {
@@ -136,28 +136,31 @@ function PrivateLayout() {
 
 export function AppRoutes() {
     return (
-        <Routes>
-            <Route element={<PublicOnly />}>
-                <Route path="/login" element={<LoginPage />} />
-                <Route path="/signup" element={<SignupPage />} />
-                <Route path="/verify" element={<VerifyPage />} />
-            </Route>
-            <Route path="/complete-profile" element={<ProfileSetup />} />
-            <Route element={<PrivateLayout />}>
-                <Route path="/courses" element={<CoursesPage />} />
-                <Route path="/my-courses" element={<OnlyRoles roles={['HV']}><MyCoursesPage /></OnlyRoles>} />
-                <Route path="/students" element={<OnlyRoles roles={['GV']}><StudentsPage /></OnlyRoles>} />
-                <Route path="/requests" element={<OnlyRoles roles={['GV']}><EnrollmentRequestsPage /></OnlyRoles>} />
-                <Route path="/exercises" element={<OnlyRoles roles={['GV']}><ExercisesPage /></OnlyRoles>} />
-                <Route path="/search" element={<SearchPage />} />
-                <Route path="/profile/:userId?" element={<ProfilePage />} />
-                <Route path="/admin" element={<AdminOnly />} />
-                {integration.routes.map((r) => (
-                    <Route key={r.path} path={r.path} element={<OnlyRoles roles={r.roles}>{r.element}</OnlyRoles>} />
-                ))}
-                <Route path="*" element={<Navigate to={integration.homePath} replace />} />
-            </Route>
-        </Routes>
+        <>
+            <Routes>
+                <Route element={<PublicOnly />}>
+                    <Route path="/login" element={<LoginPage />} />
+                    <Route path="/signup" element={<SignupPage />} />
+                    <Route path="/verify" element={<VerifyPage />} />
+                </Route>
+                <Route path="/complete-profile" element={<ProfileSetup />} />
+                <Route element={<PrivateLayout />}>
+                    <Route path="/courses" element={<CoursesPage />} />
+                    <Route path="/my-courses" element={<OnlyRoles roles={['HV']}><MyCoursesPage /></OnlyRoles>} />
+                    <Route path="/students" element={<OnlyRoles roles={['GV']}><StudentsPage /></OnlyRoles>} />
+                    <Route path="/requests" element={<OnlyRoles roles={['GV']}><EnrollmentRequestsPage /></OnlyRoles>} />
+                    <Route path="/exercises" element={<OnlyRoles roles={['GV']}><ExercisesPage /></OnlyRoles>} />
+                    <Route path="/search" element={<SearchPage />} />
+                    <Route path="/profile/:userId?" element={<ProfilePage />} />
+                    <Route path="/admin" element={<AdminOnly />} />
+                    {integration.routes.map((r) => (
+                        <Route key={r.path} path={r.path} element={<OnlyRoles roles={r.roles}>{r.element}</OnlyRoles>} />
+                    ))}
+                    <Route path="*" element={<Navigate to={integration.homePath} replace />} />
+                </Route>
+            </Routes>
+            <ToastViewport />
+        </>
     );
 }
 

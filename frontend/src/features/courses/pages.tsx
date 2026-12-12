@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { usePagedList } from '../../shared/hooks/usePagedList';
 import { useSession } from '../../shared/session/session';
-import { ListStatus, PageHeader } from '../../shared/ui';
+import { ListStatus, PageHeader, PullToRefresh } from '../../shared/ui';
 import { listCourses, listCoursesOfStudent, listEnrollmentRequests, listStudents } from './api';
 import { CourseCard } from './CourseCard';
 import { EnrollmentRequestCard } from './EnrollmentRequestCard';
@@ -20,20 +20,22 @@ export function CoursesPage() {
     return (
         <section>
             <PageHeader title="Khóa học" description="Mỗi khóa học là một giảng viên." onRefresh={list.refresh} refreshing={list.loading} />
-            <ul className="sheet">
-                {list.items.map((course) => (
-                    // key gồm status để nút cập nhật khi server đổi trạng thái
-                    <CourseCard key={`${course.teacherId}:${course.status}`} course={course} />
-                ))}
-            </ul>
-            <ListStatus
-                {...list}
-                count={list.items.length}
-                emptyMessage="Chưa có khóa học. Khóa xuất hiện khi giảng viên đăng bài đầu tiên."
-                emptyAction={role === 'GV' ? <Link to="/exercises">Tạo bài tập đầu tiên</Link> : undefined}
-                onRetry={list.refresh}
-                onLoadMore={list.loadMore}
-            />
+            <PullToRefresh onRefresh={list.refresh} refreshing={list.loading}>
+                <ul className="sheet">
+                    {list.items.map((course) => (
+                        // key gồm status để nút cập nhật khi server đổi trạng thái
+                        <CourseCard key={`${course.teacherId}:${course.status}`} course={course} />
+                    ))}
+                </ul>
+                <ListStatus
+                    {...list}
+                    count={list.items.length}
+                    emptyMessage="Chưa có khóa học. Khóa xuất hiện khi giảng viên đăng bài đầu tiên."
+                    emptyAction={role === 'GV' ? <Link to="/exercises">Tạo bài tập đầu tiên</Link> : undefined}
+                    onRetry={list.refresh}
+                    onLoadMore={list.loadMore}
+                />
+            </PullToRefresh>
         </section>
     );
 }
