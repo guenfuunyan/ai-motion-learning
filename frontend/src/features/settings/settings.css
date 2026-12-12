@@ -1,0 +1,10 @@
+.settings-form h2,
+.settings-form h3 { margin-top: 0; }
+.settings-form h3 { margin-top: 24px; }
+.settings-list { display: flex; flex-direction: column; }
+.settings-list .toggle-row { padding: 12px 0; border-top: 1px solid var(--line); }
+.settings-list .toggle-row:first-child { border-top: 0; padding-top: 4px; }
+.settings-actions { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.settings-section { margin-top: 24px; }
+.settings-section .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.settings-section .section-head h2 { margin: 0; }

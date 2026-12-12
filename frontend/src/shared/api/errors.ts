@@ -59,4 +59,7 @@ export class ApiError extends Error {
 
 export const isCode = (error: unknown, code: string) => error instanceof ApiError && error.code === code;
 
+export const isNetworkError = (error: unknown) =>
+    error instanceof ApiError && (error.code === Code.OFFLINE || error.code === Code.NETWORK || error.code === Code.TIMEOUT);
+
 export const errorMessage = (error: unknown) => (error instanceof Error ? error.message : 'Có lỗi xảy ra.');
