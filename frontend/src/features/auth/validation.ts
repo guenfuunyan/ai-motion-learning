@@ -1,5 +1,7 @@
 // Theo đúng rule trong auth.dto.ts của backend. Trả '' nghĩa là hợp lệ.
-// [NOI:NHAN-03] Validation số điện thoại / mật khẩu dùng chung.
+// [NOI:NHAN-03] Validation dùng chung toàn app (số điện thoại, mật khẩu, tin nhắn, báo cáo…).
+
+export const CHAT_MESSAGE_MAX = 2000;
 
 export function validatePhone(phone: string): string {
     if (!phone) return 'Vui lòng nhập số điện thoại.';
@@ -37,5 +39,19 @@ export function validateCover(file: File): string {
 export function validateAvatar(file: File): string {
     if (!file.type.startsWith('image/')) return 'Ảnh đại diện phải là file ảnh.';
     if (file.size > 5 * 1024 * 1024) return 'Ảnh tối đa 5 MB.';
+    return '';
+}
+
+export function validateChatMessage(text: string): string {
+    const trimmed = text.trim();
+    if (!trimmed) return 'Tin nhắn không được để trống.';
+    if (Array.from(trimmed).length > CHAT_MESSAGE_MAX) return `Tin nhắn tối đa ${CHAT_MESSAGE_MAX} ký tự.`;
+    return '';
+}
+
+export function validateRequiredText(text: string, label: string, max = 500): string {
+    const trimmed = text.trim();
+    if (!trimmed) return `Vui lòng nhập ${label}.`;
+    if (Array.from(trimmed).length > max) return `${label} tối đa ${max} ký tự.`;
     return '';
 }
