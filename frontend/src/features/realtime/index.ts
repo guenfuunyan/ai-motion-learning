@@ -11,3 +11,7 @@ export {
     type RealtimeConnection,
     type RealtimeConnectionFactory,
 } from './socket';
+
+export {
+    createSocketConnectionFactory,
+} from './socketClient';
