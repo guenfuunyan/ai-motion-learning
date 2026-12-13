@@ -91,8 +91,9 @@ describe('hợp đồng API của Nhân', () => {
 
         expect(calls[0]).toMatchObject({
             path: 'get_notification',
-            body: { token: hv.token, index: '0', count: '20', userId: hv.userId, group: '1' },
+            body: { token: hv.token, index: '0', count: '20', group: '1' },
         });
+        expect(calls[0].body).not.toHaveProperty('userId');
         expect(calls[1]).toMatchObject({ path: 'set_read_notification', body: { token: hv.token, notificationId: 'n1' } });
         expect(calls[2]).toMatchObject({ path: 'get_push_settings', body: { token: hv.token } });
         expect(calls[3]).toMatchObject({

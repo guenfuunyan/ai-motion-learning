@@ -53,7 +53,7 @@ function asRecord(value: unknown): Record<string, unknown> {
 function normalizeConversation(raw: unknown): ConversationSummary {
     const item = asRecord(raw);
     const partner = asRecord(item.partner ?? item.Partner);
-    const last = asRecord(item.lastMessage ?? item.last_message ?? item.LastMessage);
+    const last = asRecord(item.lastMessage ?? item.lastmessage ?? item.last_message ?? item.LastMessage);
     const partnerId = String(partner.id ?? item.partnerId ?? item.partner_id ?? '');
     const lastMessage =
         typeof item.lastMessage === 'string'
