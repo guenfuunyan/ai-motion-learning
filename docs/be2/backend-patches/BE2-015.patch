@@ -1,0 +1,68 @@
+From 97f0aa26bd1883a802ab24ac771ebacbc0ad225f Mon Sep 17 00:00:00 2001
+From: trongcong125 <daotrongcong11@gmail.com>
+Date: Mon, 14 Dec 2026 01:13:32 +0700
+Subject: [PATCH] =?UTF-8?q?Kh=E1=BA=AFc=20ph=E1=BB=A5c=20l=E1=BB=97i=20ng?=
+ =?UTF-8?q?=E1=BA=AFt=20k=E1=BA=BFt=20n=E1=BB=91i=20Socket.IO=20sau=20200?=
+ =?UTF-8?q?=20gi=C3=A2y?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/events/events.gateway.ts | 19 -------------------
+ 1 file changed, 19 deletions(-)
+
+diff --git a/src/events/events.gateway.ts b/src/events/events.gateway.ts
+index 84037b0..bba4321 100644
+--- a/src/events/events.gateway.ts
++++ b/src/events/events.gateway.ts
+@@ -29,7 +29,6 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
+ 
+     private connectedUsers = new Map<string, Set<string>>();
+     private socketToUserId = new Map<string, string>();
+-    private socketTimeouts = new Map<string, NodeJS.Timeout>();
+     private socketLastActive = new Map<string, number>();
+ 
+     constructor(
+@@ -78,14 +77,6 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
+         } catch (error) {
+             this.logger.warn(`Could not update online status for ${user.id}: ${String(error)}`);
+         }
+-
+-        const timeout = setTimeout(() => {
+-            this.logger.warn(`Connection timeout for ${client.id}`);
+-            client.emit('connection_timeout', { message: 'Timeout waiting for joinchat' });
+-            client.disconnect();
+-        }, 200000); // 200s timeout
+-
+-        this.socketTimeouts.set(client.id, timeout);
+     }
+ 
+     async handleDisconnect(client: Socket) {
+@@ -111,11 +102,6 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
+             this.socketToUserId.delete(client.id);
+         }
+ 
+-        const timeout = this.socketTimeouts.get(client.id);
+-        if (timeout) {
+-            clearTimeout(timeout);
+-            this.socketTimeouts.delete(client.id);
+-        }
+         this.socketLastActive.delete(client.id);
+     }
+ 
+@@ -131,11 +117,6 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
+ 
+     @SubscribeMessage('joinchat')
+     async handleJoinChat(@MessageBody() data: any, @ConnectedSocket() client: Socket) {
+-        const timeout = this.socketTimeouts.get(client.id);
+-        if (timeout) {
+-            clearTimeout(timeout);
+-            this.socketTimeouts.delete(client.id);
+-        }
+         const conversationId = data?.conversationId || data?.data?.conversationId;
+         if (conversationId) {
+             const userId = this.socketToUserId.get(client.id);
+-- 
+2.48.1.windows.1
+
