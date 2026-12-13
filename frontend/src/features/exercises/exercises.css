@@ -4,7 +4,16 @@
 .label-row small { margin-bottom: 6px; }
 .label-row small.field-error { font-size: var(--fs-xs); }
 
+.modal:has(.video-inputs) { width: min(40rem, calc(100vw - 32px)); }
 .angle-picker .field-hint { margin: 0; }
+.angle-picker > [role="status"] { margin: 8px 0 0; font-size: var(--fs-sm); }
+.angle-picker > .btn { margin-top: 8px; }
+.modal .video-inputs video { max-height: 20dvh; }
+@media (max-width: 599px) {
+    .modal:has(.video-inputs) { padding: 14px; }
+    .modal .video-inputs video { max-height: clamp(7rem, 16dvh, 10rem); }
+    .modal .video-input-controls { gap: 4px; padding: 8px 12px; }
+}
 .angle-picker .stage { margin: 8px 0 0; }
 .angle-file { max-width: 100%; font-size: var(--fs-xs); color: var(--stage-muted); overflow-wrap: anywhere; }
 .angle-error { padding: 4px 8px; border-radius: 6px; background: var(--error-tint); color: var(--error-ink); font-size: var(--fs-xs); }
@@ -13,7 +22,6 @@
 .video-input-controls { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; }
 .video-input-controls .file-pick { margin: 0; }
 .video-input-controls input:disabled { cursor: not-allowed; }
-.video-inputs + .btn { margin-top: 8px; }
 .video-upload-progress { display: flex; align-items: center; gap: 10px; margin: 12px 0; font-size: var(--fs-sm); }
 .video-upload-progress progress { flex: 1; min-width: 0; height: 12px; accent-color: var(--accent-solid); }
 .video-upload-progress span { font-variant-numeric: tabular-nums; }

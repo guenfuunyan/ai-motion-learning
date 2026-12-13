@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowClockwiseIcon, ClockCounterClockwiseIcon, XIcon } from '@phosphor-icons/react';
 import { errorMessage } from '../../shared/api/errors';
 import type { PostSummary, UserBrief } from '../../shared/api/types';
+import { readCache, writeCache } from '../../shared/cache/cache';
 import { usePagedList } from '../../shared/hooks/usePagedList';
 import { RoleBadge } from '../../shared/permissions/RoleBadge';
+import { getSession, useSession } from '../../shared/session/session';
 import { AppButton, Avatar, ErrorBanner, ListStatus, PageHeader, PullToRefresh } from '../../shared/ui';
 import { PostItem } from '../interactions/PostItem';
 import { deleteAllSavedSearches, deleteSavedSearch, getSavedSearches, search, type SavedSearch, type SearchQuery } from './api';
@@ -67,25 +69,51 @@ function SearchResults({ query }: { query: SearchQuery }) {
 }
 
 function SearchHistory({ onPick }: { onPick: (keyword: string) => void }) {
-    const [history, setHistory] = useState<SavedSearch[]>([]);
+    const { userId } = useSession()!;
+    const key = `search:history:${userId}`;
+    const [history, setHistory] = useState(() => readCache<SavedSearch[]>(key) ?? []);
+    const generation = useRef(0);
     const [loaded, setLoaded] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
 
-    const run = useCallback(async (task?: () => Promise<unknown>) => {
+    const run = useCallback(async (remove?: 'all' | { ids: string[]; history: SavedSearch[] }) => {
+        const request = ++generation.current;
+        const active = () => request === generation.current && getSession()?.userId === userId;
+        const save = (items: SavedSearch[]) => {
+            if (!active()) return;
+            writeCache(key, items);
+            setHistory(items);
+        };
         setBusy(true);
         setError('');
         try {
-            await task?.();
-            setHistory(await getSavedSearches());
+            if (remove === 'all') {
+                await deleteAllSavedSearches();
+                save([]);
+            } else if (remove) {
+                let remaining = remove.history;
+                for (const id of remove.ids) {
+                    await deleteSavedSearch(id);
+                    if (!active()) return;
+                    remaining = remaining.filter((entry) => entry.id !== id);
+                    save(remaining);
+                }
+            }
+            if (active()) save(await getSavedSearches());
         } catch (e) {
-            setError(errorMessage(e));
+            if (active()) setError(errorMessage(e));
         } finally {
-            setBusy(false);
-            setLoaded(true);
+            if (active()) {
+                setBusy(false);
+                setLoaded(true);
+            }
         }
-    }, []);
-    useEffect(() => void run(), [run]);
+    }, [key, userId]);
+    useEffect(() => {
+        void run();
+        return () => { generation.current++; };
+    }, [run]);
 
     // Server lưu một dòng cho mỗi lần gọi search (kể cả tải thêm) nên gộp theo từ khóa.
     const groups = new Map<string, string[]>();
@@ -98,7 +126,7 @@ function SearchHistory({ onPick }: { onPick: (keyword: string) => void }) {
         <>
             <div className="section-head">
                 <h2>Tìm kiếm gần đây</h2>
-                <AppButton variant="link" disabled={busy || groups.size === 0} onClick={() => run(deleteAllSavedSearches)}>
+                <AppButton variant="link" disabled={busy || groups.size === 0} onClick={() => run('all')}>
                     Xóa tất cả
                 </AppButton>
             </div>
@@ -114,11 +142,7 @@ function SearchHistory({ onPick }: { onPick: (keyword: string) => void }) {
                             variant="link"
                             aria-label={`Xóa “${keyword}” khỏi lịch sử`}
                             disabled={busy}
-                            onClick={() =>
-                                run(async () => {
-                                    for (const id of ids) await deleteSavedSearch(id);
-                                })
-                            }
+                            onClick={() => run({ ids, history })}
                         >
                             <XIcon size={18} aria-hidden />
                         </AppButton>

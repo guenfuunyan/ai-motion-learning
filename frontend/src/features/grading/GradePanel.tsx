@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
-import { errorMessage } from '../../shared/api/errors';
+import { errorMessage, isNetworkError } from '../../shared/api/errors';
+import { readCache, removeCache, writeCache } from '../../shared/cache/cache';
+import { accessLost, invalidatePosts, postKeys } from '../../shared/posts/cache';
+import { getSession, useSession } from '../../shared/session/session';
 import { AppButton, ErrorBanner } from '../../shared/ui';
 import { getGrade, regradePost, type GradeResult } from './api';
 import { GradeDetails } from './GradeDetails';
@@ -7,13 +10,30 @@ import { GradeDetails } from './GradeDetails';
 const POLL_INTERVAL = 12_000;
 const MAX_WAIT = 10 * 60_000;
 
-export function GradePanel({ postId, allowRegrade }: { postId: string; allowRegrade: boolean }) {
-    const [attempt, setAttempt] = useState<{ previousFailure?: string }>({});
+type SavedGrade = { score: string | number; detail?: string | null } | { previousFailure: string };
+
+function savedResult(key: string): GradeResult | undefined {
+    const saved = readCache<SavedGrade>(key);
+    if (saved && 'score' in saved) return { status: 'success', score: saved.score, detail: saved.detail };
+}
+
+export function GradePanel({ postId, allowRegrade, cachedOnly }: { postId: string; allowRegrade: boolean; cachedOnly: boolean }) {
+    const { userId } = useSession()!;
+    const { grade } = postKeys(userId, postId);
+    const [attempt, setAttempt] = useState<{ previousFailure?: string }>(() => {
+        const saved = readCache<SavedGrade>(grade);
+        return saved && 'previousFailure' in saved ? { previousFailure: saved.previousFailure } : {};
+    });
     const [result, setResult] = useState<GradeResult>({ status: 'processing' });
     const [error, setError] = useState('');
     const [retrying, setRetrying] = useState(false);
 
     useEffect(() => {
+        if (cachedOnly) {
+            const saved = savedResult(grade);
+            if (saved) setResult(saved);
+            return;
+        }
         const started = Date.now();
         let timer: ReturnType<typeof setTimeout>;
         const controller = new AbortController();
@@ -21,8 +41,11 @@ export function GradePanel({ postId, allowRegrade }: { postId: string; allowRegr
         async function poll() {
             try {
                 const next = await getGrade(postId, attempt.previousFailure, controller.signal);
-                if (controller.signal.aborted) return;
+                if (controller.signal.aborted || getSession()?.userId !== userId) return;
                 setResult(next);
+                // Liên kết tải có thể hết hạn hoặc chứa chữ ký, chỉ giữ điểm và sai lệch.
+                if (next.status === 'success') writeCache(grade, { score: next.score, detail: next.detail });
+                else if (next.status === 'failed' || !attempt.previousFailure) removeCache(grade);
                 if (next.status !== 'processing') return;
                 if (Date.now() - started >= MAX_WAIT) {
                     setError('Chưa nhận được kết quả. Bạn có thể kiểm tra lại sau.');
@@ -30,7 +53,11 @@ export function GradePanel({ postId, allowRegrade }: { postId: string; allowRegr
                 }
                 timer = setTimeout(() => void poll(), POLL_INTERVAL);
             } catch (e) {
-                if (!controller.signal.aborted) setError(errorMessage(e));
+                if (controller.signal.aborted || getSession()?.userId !== userId) return;
+                if (accessLost(e)) invalidatePosts(userId, postId);
+                const saved = isNetworkError(e) ? savedResult(grade) : undefined;
+                if (saved) setResult(saved);
+                setError(saved ? `${errorMessage(e)} Đang xem kết quả đã lưu.` : errorMessage(e));
             }
         }
 
@@ -39,7 +66,7 @@ export function GradePanel({ postId, allowRegrade }: { postId: string; allowRegr
             controller.abort();
             clearTimeout(timer);
         };
-    }, [postId, attempt]);
+    }, [postId, attempt, cachedOnly, grade, userId]);
 
     function checkAgain() {
         setError('');
@@ -53,9 +80,15 @@ export function GradePanel({ postId, allowRegrade }: { postId: string; allowRegr
         setError('');
         try {
             await regradePost(postId);
+            if (getSession()?.userId !== userId) return;
+            writeCache(grade, { previousFailure: result.commentId });
             setResult({ status: 'processing' });
             setAttempt({ previousFailure: result.commentId });
         } catch (e) {
+            if (accessLost(e)) {
+                invalidatePosts(userId, postId);
+                setResult({ status: 'processing' });
+            }
             setError(errorMessage(e));
         } finally {
             setRetrying(false);
@@ -65,11 +98,17 @@ export function GradePanel({ postId, allowRegrade }: { postId: string; allowRegr
     return (
         <section className="grading-result" aria-label="Kết quả chấm AI">
             <h2>Kết quả chấm AI</h2>
-            {result.status === 'processing' && !error && <p role="status">Đang chấm điểm…</p>}
+            {result.status === 'processing' && !error && <p role="status">{cachedOnly ? 'Chưa có kết quả đã lưu.' : 'Đang chấm điểm…'}</p>}
             {result.status === 'success' && (
                 <>
                     <p className="grading-score" role="status">Điểm: {result.score}</p>
                     {result.detail && <GradeDetails detail={result.detail} />}
+                    {(result.htmlUrl || result.zipUrl) && (
+                        <div className="row">
+                            {result.htmlUrl && <a href={result.htmlUrl} target="_blank" rel="noopener noreferrer">Xem báo cáo HTML</a>}
+                            {result.zipUrl && <a href={result.zipUrl} target="_blank" rel="noopener noreferrer" download>Tải báo cáo ZIP</a>}
+                        </div>
+                    )}
                 </>
             )}
             {result.status === 'failed' && (
@@ -79,7 +118,7 @@ export function GradePanel({ postId, allowRegrade }: { postId: string; allowRegr
                     {allowRegrade && <AppButton variant="secondary" loading={retrying} onClick={() => void regrade()}>Chấm lại</AppButton>}
                 </>
             )}
-            <ErrorBanner message={error} onRetry={result.status === 'processing' ? checkAgain : undefined} />
+            <ErrorBanner message={error} onRetry={result.status !== 'failed' ? checkAgain : undefined} />
         </section>
     );
 }

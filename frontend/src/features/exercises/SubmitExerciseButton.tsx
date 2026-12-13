@@ -1,25 +1,24 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { errorMessage } from '../../shared/api/errors';
 import type { PostSummary } from '../../shared/api/types';
 import { AppButton, ErrorBanner, Modal, Notice } from '../../shared/ui';
-import { submitExercise } from './api';
+import { submitExercise, uploadErrorMessage } from './api';
 import { UploadProgress } from './UploadProgress';
 import { VideoFields, useVideoSelection } from './VideoFields';
 
 function SubmissionDialog({ exercise, teacherId, onClose }: { exercise: PostSummary; teacherId: string; onClose: () => void }) {
     const navigate = useNavigate();
-    const videos = useVideoSelection();
     const [busy, setBusy] = useState(false);
     const [percent, setPercent] = useState<number | null>(null);
     const [submitted, setSubmitted] = useState(false);
     const [error, setError] = useState('');
+    const videos = useVideoSelection(() => setError(''));
     const close = () => { if (!busy) onClose(); };
 
     async function submit(event: FormEvent) {
         event.preventDefault();
         if (busy || submitted || videos.checking || videos.invalid) return;
-        if (!videos.left || !videos.right) return setError('Cần đủ video góc trái và góc phải.');
+        if (!videos.left || !videos.right) return;
         setBusy(true);
         setPercent(null);
         setError('');
@@ -28,7 +27,7 @@ function SubmissionDialog({ exercise, teacherId, onClose }: { exercise: PostSumm
             setSubmitted(true);
             if (id) navigate(`/posts/${encodeURIComponent(id)}`);
         } catch (e) {
-            setError(errorMessage(e));
+            setError(uploadErrorMessage(e));
         } finally {
             setBusy(false);
         }
@@ -48,7 +47,7 @@ function SubmissionDialog({ exercise, teacherId, onClose }: { exercise: PostSumm
                     <ErrorBanner message={error} />
                     <div className="row end">
                         <AppButton variant="secondary" disabled={busy} onClick={onClose}>Hủy</AppButton>
-                        <AppButton type="submit" loading={busy} disabled={videos.checking || videos.invalid}>
+                        <AppButton type="submit" loading={busy} disabled={!videos.complete}>
                             {busy ? 'Đang tải lên…' : 'Gửi bài nộp'}
                         </AppButton>
                     </div>

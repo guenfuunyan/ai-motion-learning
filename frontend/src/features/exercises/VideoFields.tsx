@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowsLeftRightIcon, VideoCameraIcon } from '@phosphor-icons/react';
 import { AppButton } from '../../shared/ui';
-import { MIN_VIDEO_SECONDS, validateVideo } from './videoCheck';
+import { MAX_VIDEO_MB, MIN_VIDEO_SECONDS, validateVideo } from './videoCheck';
 import './exercises.css';
 
 type Side = 'left' | 'right';
@@ -14,11 +14,12 @@ interface Selection {
     checking?: boolean;
 }
 
-export function useVideoSelection() {
+export function useVideoSelection(onChange: () => void) {
     const [slots, setSlots] = useState<Record<Side, Selection>>({ left: {}, right: {} });
     const revisions = useRef({ left: 0, right: 0 });
 
     async function pick(side: Side, file: File) {
+        onChange();
         const revision = ++revisions.current[side];
         setSlots((current) => ({ ...current, [side]: { checking: true } }));
         const error = await validateVideo(file);
@@ -27,6 +28,7 @@ export function useVideoSelection() {
     }
 
     function swap() {
+        onChange();
         setSlots((current) => ({ left: current.right, right: current.left }));
     }
 
@@ -34,6 +36,7 @@ export function useVideoSelection() {
         slots, pick, swap,
         left: slots.left.file,
         right: slots.right.file,
+        complete: Boolean(slots.left.file && slots.right.file),
         checking: Boolean(slots.left.checking || slots.right.checking),
         invalid: Boolean(slots.left.error || slots.right.error),
     };
@@ -62,7 +65,10 @@ export function VideoFields({ selection, legend, currentVideos, disabled }: {
     return (
         <fieldset className="field angle-picker" disabled={disabled}>
             <legend>{legend}</legend>
-            <p className="field-hint">Mỗi góc một video, dài ít nhất {MIN_VIDEO_SECONDS} giây.{currentVideos && ' Các góc bạn chưa chọn file mới sẽ giữ video cũ.'}</p>
+            <p className="field-hint">
+                {currentVideos ? 'Giữ video cũ ở góc bạn không thay.' : 'Cần đủ hai góc trái và phải.'}
+                {' '}Mỗi video dài ít nhất {MIN_VIDEO_SECONDS} giây, tối đa {MAX_VIDEO_MB} MB.
+            </p>
             <div className="stage stage-two video-inputs">
                 {SIDES.map((side, index) => {
                     const { file, error, checking: pending } = slots[side];
@@ -99,6 +105,9 @@ export function VideoFields({ selection, legend, currentVideos, disabled }: {
                     );
                 })}
             </div>
+            {!currentVideos && !checking && !invalid && Boolean(left) !== Boolean(right) && (
+                <p role="status">Còn thiếu video góc {left ? 'phải' : 'trái'}.</p>
+            )}
             {(left || right) && (
                 <AppButton variant="secondary" disabled={disabled || checking || invalid} onClick={swap}>
                     <ArrowsLeftRightIcon size={18} aria-hidden /> Đổi góc trái và phải
