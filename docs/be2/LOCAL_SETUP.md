@@ -5,7 +5,7 @@
 - **Dự án:** AI Motion Learning – Skill Assessment
 - **Người thực hiện:** Đào Trọng Công
 - **Vai trò:** BE/AI Integration & Technical Support (BE2)
-- **Ngày cập nhật:** 13/12/2026
+- **Ngày cập nhật:** 14/12/2026
 - **Hệ điều hành kiểm thử:** Windows
 - **Terminal:** PowerShell
 
@@ -53,7 +53,7 @@ Repository:
 
 https://github.com/shirosama1111/beta
 
-Commit đã kiểm thử: 352635d.
+Commit kiểm thử ban đầu: `352635d`. Phiên bản main tích hợp: `97f0aa2` (BE2-015).
 
 Thư mục local tham khảo:
 
@@ -65,7 +65,7 @@ Repository:
 
 https://github.com/guenfuunyan/ai-motion-learning
 
-Commit đã kiểm thử: c417428.
+Commit kiểm thử ban đầu: `c417428`. Phiên bản main tích hợp: `7ca6a54` (PR #5, bao gồm PR #6 tại `bc08ea2`).
 
 Cấu trúc thư mục:
 
@@ -113,6 +113,7 @@ Luồng hoạt động:
     git status
     git fetch origin
     git log -3 --oneline
+    git log origin/main -3 --oneline
 
 ### 6.2. Frontend
 
@@ -122,6 +123,7 @@ Luồng hoạt động:
     git status
     git fetch origin
     git log -3 --oneline
+    git log origin/main -3 --oneline
 
 Nếu cần cập nhật nhánh main, kiểm tra các thay đổi local trước khi thực hiện:
 
@@ -285,6 +287,10 @@ Frontend cần được cấu hình kết nối với Backend local theo tài li
 
     VITE_API_URL=http://localhost:3000/it4788
 
+Socket.IO sử dụng origin của Backend, không sử dụng đường dẫn REST `/it4788`. Có thể đặt biến `VITE_SOCKET_URL` thành `http://localhost:3000` nếu cần cấu hình riêng; nếu không đặt, client lấy origin từ URL API. Khởi động lại Vite sau khi đổi biến môi trường.
+
+Client dùng token của phiên đăng nhập trong handshake auth; không ghi token vào tài liệu hoặc log chia sẻ.
+
 Truy cập website:
 
     http://localhost:5173
@@ -326,6 +332,7 @@ Các tài khoản được sử dụng trong quá trình kiểm thử:
 |---|---|
 | GiangVienDemo | GV |
 | HocVienDemo | HV |
+| HocVien2 (sau đó đổi tên HocVien2 E2E) | HV |
 
 Các tài khoản này được tạo trong database local phục vụ kiểm thử.
 
@@ -333,7 +340,7 @@ Thành viên khác cần tạo tài khoản tương ứng trên môi trường c
 
 Không lưu mật khẩu hoặc token trong tài liệu GitHub.
 
-Dữ liệu kiểm thử nên sử dụng video mẫu phù hợp, được phép sử dụng và không chứa thông tin cá nhân nhạy cảm.
+Dữ liệu kiểm thử nên sử dụng video chuyển động tay đơn giản, an toàn, được phép sử dụng và không chứa thông tin cá nhân nhạy cảm.
 
 ## 14. Kiểm thử luồng nộp bài
 
@@ -349,6 +356,8 @@ Dữ liệu kiểm thử nên sử dụng video mẫu phù hợp, được phép
 10. Theo dõi trạng thái đang chấm điểm.
 11. Kiểm tra kết quả chấm điểm Mock.
 12. Kiểm tra biểu đồ sai lệch và thông tin chi tiết.
+
+Kết quả được hiển thị trên trang chi tiết bài nộp (`/posts/:postId`), có thể mở bằng liên kết thời gian trên bài viết. Điểm 0 là giá trị Mock hợp lệ. Bình luận SystemBot chứa kết quả có thể được tính vào số lượng bình luận nhưng không xuất hiện trong danh sách bình luận thông thường (BE2-018); đây là vấn đề UX cần thống nhất, không phải bằng chứng mất kết quả.
 
 ### API cần theo dõi
 
@@ -513,6 +522,26 @@ Frontend tiếp tục polling để lấy kết quả.
 
 Không nên kết luận Grading Job thất bại chỉ dựa vào một response No data. Cần kiểm tra trạng thái Job và log Backend.
 
+### 16.8. Thiếu RAM khi chạy test hoặc Backend watch
+
+Đã gặp lỗi hết bộ nhớ khi chạy nhiều worker đồng thời trên máy kiểm thử 16 GB RAM. Nếu xảy ra, đóng ứng dụng không cần thiết, kiểm tra Task Manager và chạy từng bộ test nối tiếp. Không tăng heap hoặc số worker một cách tùy tiện khi RAM đã gần đầy.
+
+Nếu Backend không phản hồi, kiểm tra tiến trình đang lắng nghe:
+
+    Get-NetTCPConnection -LocalPort 3000 -State Listen
+
+Kiểm tra log và xác nhận tiến trình trước khi dừng hoặc khởi động lại Backend; tránh chạy nhiều phiên watch cùng lúc.
+
+### 16.9. Socket.IO ngắt kết nối sau khoảng 200 giây
+
+BE2-015 đã được xử lý trong Backend `97f0aa2`: bỏ timeout tùy chỉnh yêu cầu joinchat, giữ cơ chế xác thực và heartbeat Socket.IO. Kiểm thử trước tích hợp ghi nhận kết nối duy trì trên 6 phút và nhận được thông báo mới.
+
+Nếu gặp lại, kiểm tra phiên bản main, log Backend và cấu hình client. Không thêm joinchat giả để giữ kết nối. Không áp dụng lại patch nếu Backend đã chứa commit sửa lỗi.
+
+### 16.10. Danh sách hội thoại hoặc thông báo không cập nhật
+
+Kiểm tra URL REST, Socket.IO origin, phiên đăng nhập và log kết nối; xác nhận source đã chứa BE2-016 (chuẩn hóa trường lastmessage) và BE2-017 (lấy thông báo của tài khoản hiện tại không gửi userId dư thừa). Hai thay đổi đã được merge vào main Frontend.
+
 ## 17. Dừng hệ thống sau khi làm việc
 
 Thứ tự đề xuất:
@@ -553,8 +582,8 @@ Kiểm tra git status và nội dung staged trước khi commit.
 - Chưa xác nhận khả năng hỗ trợ HTML/ZIP.
 - Chưa kiểm thử toàn diện hiệu năng và tải hệ thống.
 - Chưa xác nhận đầy đủ Firebase Cloud Messaging.
-- Chưa hoàn thành toàn bộ kiểm thử Chat Realtime.
-- Cần thống nhất phạm vi xử lý Backend với BE Integration Lead.
+- Chat Realtime, nhiều tab và reconnect đã được kiểm thử local; chưa xác minh đầy đủ phân quyền, thu hồi phiên dài hạn và đồng bộ sự kiện bị bỏ lỡ khi offline.
+- Các thay đổi Backend đã thống nhất được merge; những thay đổi tiếp theo vẫn cần phối hợp với BE Integration Lead.
 
 ## 20. Tài liệu liên quan
 
@@ -564,7 +593,40 @@ Kiểm tra git status và nội dung staged trước khi commit.
 - [NOTIFICATION_REALTIME_TESTS.md](./NOTIFICATION_REALTIME_TESTS.md)
 - [KNOWN_ISSUES.md](./KNOWN_ISSUES.md)
 
-## 21. Kết luận
+## 21. Kiểm thử tự động và Realtime sau tích hợp
+
+### 21.1. Backend Jest
+
+Trong PowerShell riêng, tại thư mục Backend:
+
+    cd "$env:USERPROFILE\Projects\beta"
+    npm test -- --runInBand
+
+Kết quả ghi nhận trong đợt tích hợp: 30 test suites PASS, 311 test PASS, 2 skipped. Một số log lỗi liên quan đến mock Prisma/Elasticsearch vẫn xuất hiện; không coi kết quả Jest là bằng chứng toàn bộ dịch vụ thực tế đã được kiểm thử.
+
+### 21.2. Frontend Vitest
+
+    cd ([Environment]::GetFolderPath("Desktop"))
+    cd ai-motion-learning\frontend
+    npm test -- --maxWorkers=1
+    npx tsc --noEmit
+
+Kết quả ghi nhận: 12 test files, 84/84 test PASS; kiểm tra TypeScript thành công. Chạy các bộ test nối tiếp thay vì đồng thời để giảm áp lực RAM. Các số liệu là kết quả đã ghi nhận trong đợt tích hợp, không phải lần chạy mới khi cập nhật tài liệu.
+
+### 21.3. Kiểm tra Realtime trên trình duyệt
+
+- Dùng hai tài khoản demo khác nhau trong hai phiên trình duyệt độc lập.
+- Kiểm tra gửi và nhận tin nhắn, cập nhật danh sách hội thoại và thông báo mới mà không F5.
+- Mở thêm tab của cùng một tài khoản, kiểm tra nhận sự kiện và đóng một tab mà tab còn lại vẫn hoạt động.
+- Trên một phiên thử nghiệm, chuyển Network trong DevTools sang Offline, sau đó về No throttling; kiểm tra reconnect và nhận sự kiện mới.
+- Đăng xuất, kiểm tra ngắt kết nối, đăng nhập lại và kiểm tra kết nối mới.
+- Kiểm tra bật/tắt thông báo với sự kiện phù hợp và khôi phục cài đặt ban đầu.
+
+Các thao tác trên dùng dữ liệu demo local. Kết nối lại thành công không xác nhận mọi sự kiện bị bỏ lỡ được đồng bộ; thông báo trong ứng dụng không đồng nghĩa đã kiểm thử Firebase FCM trên thiết bị thật.
+
+Chi tiết kết quả và giới hạn xem [NOTIFICATION_REALTIME_TESTS.md](./NOTIFICATION_REALTIME_TESTS.md) và [TEST_REPORT.md](./TEST_REPORT.md).
+
+## 22. Kết luận
 
 Môi trường local đã được thiết lập và kiểm thử thành công với Frontend, Backend, PostgreSQL, Elasticsearch và Mock Media/Grading Server.
 

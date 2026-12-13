@@ -4,10 +4,13 @@
 
 - **Người thực hiện:** Đào Trọng Công
 - **Vai trò:** BE/AI Integration & Technical Support (BE2)
-- **Ngày kiểm thử:** 12–13/12/2026
+- **Ngày kiểm thử ban đầu:** 12–13/12/2026
+- **Ngày cập nhật:** 14/12/2026
 - **Môi trường:** Local Development
-- **Frontend commit:** c417428
-- **Backend commit:** 352635d
+- **Frontend commit (đợt ban đầu):** c417428
+- **Frontend main (đợt E2E):** 7ca6a54
+- **Backend commit (đợt ban đầu):** 352635d
+- **Backend main (đợt E2E):** 97f0aa2
 - **Phương pháp:** Manual Integration Testing
 - **Grading Server:** Mock Grading Server
 
@@ -203,13 +206,13 @@ Sau khi khôi phục MOCK_GRADING=true:
 
 Frontend hiện yêu cầu học viên chọn đủ hai góc quay.
 
-Cần thống nhất với Dương và Trọng về yêu cầu nghiệp vụ trước khi đánh giá đây là lỗi hoặc yêu cầu thay đổi code.
+Cập nhật 14/12/2026: Dương đã xác nhận bài nộp yêu cầu đủ hai video. Hành vi từ chối một video trên Frontend phù hợp yêu cầu; không cần thay đổi nghiệp vụ. Chưa kiểm thử độc lập validation Backend đối với request chỉ có một video. Trạng thái PENDING trong bảng lịch sử được giữ để phản ánh đợt kiểm thử ban đầu.
 
 ### AI-18 – Kết quả HTML/ZIP
 
 Chưa thấy chức năng này được mô tả trong grading-api.md hoặc triển khai trong các file Grading Frontend đã rà soát.
 
-Cần xác nhận API contract và phạm vi hỗ trợ.
+Dương xác nhận chưa có API contract HTML/ZIP hiện hành. Chưa triển khai hoặc xác minh khả năng hỗ trợ; cần thống nhất phạm vi nếu có yêu cầu mới.
 
 ### AI-19 – AI Server thực tế
 
@@ -226,14 +229,61 @@ Chưa thể đánh giá độ chính xác của mô hình AI hoặc xác nhận 
 - Chức năng đổi góc quay được xác nhận trên giao diện, chưa kiểm tra độc lập payload sau khi hoán đổi.
 - Quyền chấm lại được xác nhận trên giao diện và luồng thành công của GV, chưa kiểm thử API từ chối HV.
 - Chưa kiểm thử với AI Server thực tế.
-- Không thực hiện thay đổi logic source code gốc của nhóm.
+- Trong đợt kiểm thử AI ban đầu không sửa logic chấm điểm; các thay đổi tích hợp Chat/Notification ở đợt sau được ghi riêng trong TEST_REPORT.md.
 
 ## 10. Kết luận
 
 Luồng tích hợp FE – BE – Mock Grading Server đã hoạt động thành công trong các trường hợp nộp bài, chấm điểm, hiển thị kết quả, xử lý lỗi, phục hồi kết nối và chấm lại.
 
-Kết quả hiện tại: 22/25 test case PASS.
+Kết quả đợt ban đầu: 22/25 test case PASS.
 
-Ba test case còn lại phụ thuộc vào việc thống nhất yêu cầu nghiệp vụ, API contract và khả năng cung cấp AI Server thực tế.
+Ba hạng mục chưa PASS trong thống kê lịch sử được cập nhật tình trạng tại mục 8 và mục 11.
 
 Báo cáo này là cơ sở để BE2 phối hợp với BE Integration Lead và Frontend trong các giai đoạn tích hợp tiếp theo.
+
+## 11. Kiểm thử End-to-End sau khi tích hợp main (14/12/2026)
+
+### 11.1. Phiên bản và phạm vi
+
+- Frontend: ai-motion-learning/main, commit `7ca6a54` (PR #5 đã merge).
+- Backend: beta/main, commit `97f0aa2` (đã cập nhật chính thức).
+- Media/Grading Server: local, `MOCK_GRADING=true`.
+- Tài khoản demo: GiangVienDemo và HocVien2.
+- Chỉ đánh giá luồng tích hợp kỹ thuật với dữ liệu thử nghiệm; không đánh giá năng lực mô hình AI.
+
+### 11.2. Kết quả kiểm thử
+
+| ID | Nội dung | Bằng chứng / kết quả | Trạng thái |
+|---|---|---|---|
+| E2E-04 | Đăng bài mẫu hai video | Đã thực hiện theo tiến độ; bài mẫu được sử dụng cho bài nộp tiếp theo | Cơ bản đạt, chưa đối chiếu đủ checklist |
+| E2E-05 | Nộp bài tập | Bài nộp HocVien2 xuất hiện trên hồ sơ; hai video hiển thị | PASS trong phạm vi đã quan sát |
+| E2E-06 | Chuyển yêu cầu chấm điểm | Hai job success; điểm trái, phải và trung bình đều bằng 0; Backend ghi nhận lưu kết quả | PASS (Mock) |
+| E2E-07 | Hiển thị kết quả chấm điểm | Trang chi tiết bài nộp của học viên hiển thị điểm 0 và sai lệch hai góc; chưa chốt phía giảng viên và kiểm tra sau F5 | PARTIALLY VERIFIED |
+
+### 11.3. Đối chiếu API và Frontend
+
+API `get_comment` trả code 1000, bình luận hệ thống có `comment: null`, `score: "0"` và `detail_mistakes` chứa raw distance của hai góc. ID poster khớp `SYSTEM_BOT_ID`.
+
+- `grading/api.ts`: điều kiện `score != null` chấp nhận cả 0 và "0".
+- `GradePanel.tsx`: hiển thị trạng thái success và điểm; `GradeDetails.tsx` hiển thị sai lệch.
+- `PostDetailPage.tsx`: gọi GradePanel cho bài nộp có exerciseId và đủ điều kiện hiển thị.
+- `PostCard.tsx`: thời gian đăng bài là liên kết đến `/posts/:postId`.
+- `interactions/api.ts`: lọc bình luận hệ thống khỏi danh sách bình luận thông thường.
+
+### 11.4. BE2-018 – Trải nghiệm xem kết quả
+
+Ban đầu không thấy điểm trên trang cá nhân. Sau khi mở trang chi tiết, điểm Mock và sai lệch hiển thị đúng. Không xác nhận lỗi chức năng chấm điểm và không sửa source code.
+
+Cần thống nhất với Trọng và team về khả năng nhận biết liên kết xem chi tiết, vị trí hiển thị điểm, và bộ đếm bình luận đang tính cả bình luận hệ thống. Kiểm tra bổ sung phía giảng viên và khả năng hiển thị sau tải lại trang.
+
+### 11.5. Các nội dung còn lại
+
+| Hạng mục | Trạng thái hiện tại |
+|---|---|
+| AI-14 | Đã thống nhất đủ hai video; validation Frontend phù hợp, chưa kiểm tra độc lập Backend |
+| AI-18 | Chưa có hợp đồng HTML/ZIP; chưa xác minh hỗ trợ |
+| AI-19 | BLOCKED – chưa có môi trường AI thật được xác nhận |
+| Quyền regrade | Đã kiểm tra giao diện và luồng GV trước đây; chưa xác minh độc lập từ chối ở Backend |
+| E2E-07 | Học viên xem điểm thành công; các tiêu chí còn lại chờ chốt team |
+
+Không cộng các kịch bản E2E vào 25 test lịch sử. Kết quả 22/25 phản ánh đợt ban đầu, không phải tỷ lệ hoàn thiện toàn bộ dự án.
