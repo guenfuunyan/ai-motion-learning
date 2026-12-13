@@ -1,7 +1,9 @@
 import { PAGE_SIZE } from '../../config';
 import { apiRequest, orIfNoData } from '../../shared/api/http';
 import type { Page, Role } from '../../shared/api/types';
+import { invalidatePosts } from '../../shared/posts/cache';
 import { toIsoDate } from '../../shared/posts/normalize';
+import { getSession } from '../../shared/session/session';
 
 export interface ConversationSummary {
     id: string;
@@ -158,7 +160,9 @@ export async function deleteConversation(target: ChatTarget): Promise<void> {
 
 /** type: '0' = chặn, '1' = bỏ chặn (theo source backend shirosama1111/beta). */
 export async function setBlock(userId: string, block: boolean): Promise<void> {
+    const viewer = getSession()?.userId;
     await apiRequest('set_block', { body: { userId, type: block ? '0' : '1' } });
+    if (block) invalidatePosts(viewer);
 }
 
 /** get_list_blocks dùng offset cho `index` giống get_list_reports. */

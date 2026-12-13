@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { validatePassword, validatePhone, validateUsername } from '../src/features/auth/validation';
-import { validateVideo } from '../src/features/exercises/videoCheck';
+import { MAX_VIDEO_MB, validateVideo } from '../src/features/exercises/videoCheck';
 import { validateComment } from '../src/features/interactions/CommentInput';
 import { interactionBlockReason } from '../src/features/interactions/PostInteractions';
 import { mergeById } from '../src/shared/hooks/usePagedList';
@@ -40,6 +40,29 @@ describe('validation', () => {
         expect(await validateVideo(video, async () => 9.9)).not.toBe('');
         expect(await validateVideo(video, async () => 10)).toBe('');
         expect(await validateVideo(new File(['x'], 'a.png', { type: 'image/png' }))).not.toBe('');
+    });
+
+    it('chặn tệp trống, sai đuôi, hỏng hoặc không xác định được thời lượng', async () => {
+        const video = new File(['x'], 'clip.webm', { type: 'video/webm' });
+        expect(await validateVideo(new File([], 'empty.mp4'), async () => 12)).toContain('trống');
+        expect(await validateVideo(new File(['x'], 'clip.wmv', { type: 'video/x-ms-wmv' }), async () => 12)).toContain('định dạng');
+        for (const duration of [NaN, Infinity, 0]) {
+            expect(await validateVideo(video, async () => duration)).toContain('Không đọc được');
+        }
+        expect(await validateVideo(video, async () => { throw new Error(); })).toContain('Không đọc được');
+    });
+
+    it('kiểm tra giới hạn dung lượng theo từng video trước khi đọc thông tin tệp', async () => {
+        const limit = MAX_VIDEO_MB * 1024 * 1024;
+        const file = (size: number) => Object.defineProperty(new File(['v'], 'clip.MP4'), 'size', { value: size });
+        expect(await validateVideo(file(limit), async () => 10)).toBe('');
+        expect(await validateVideo(file(limit + 1), async () => 10)).toContain(`${MAX_VIDEO_MB} MB`);
+    });
+
+    it('chấp nhận đuôi mà Media Server cho phép khi trình duyệt đọc được video', async () => {
+        for (const ext of ['mp4', 'mov', 'm4v', 'webm', 'avi', 'mkv']) {
+            expect(await validateVideo(new File(['v'], `clip.${ext}`), async () => 11)).toBe('');
+        }
     });
 });
 

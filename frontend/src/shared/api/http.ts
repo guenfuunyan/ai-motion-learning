@@ -91,6 +91,8 @@ export async function apiRequest<T = unknown>(path: string, options: RequestOpti
         ? await sendUpload(url, method, init.body, timeoutMs, onUploadProgress)
         : await sendRequest(url, init, timeoutMs);
 
+    if (multipart && status === 413) throw new ApiError(Code.UPLOAD_TOO_LARGE);
+    if (multipart && status === 415) throw new ApiError(Code.UNSUPPORTED_MEDIA);
     let json: { code?: unknown; message?: unknown; data?: unknown } | null = null;
     try {
         json = JSON.parse(text);

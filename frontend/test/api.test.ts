@@ -10,6 +10,7 @@ import { deleteSavedSearch, search } from '../src/features/search/api';
 import { apiRequest } from '../src/shared/api/http';
 import { readCache, writeCache } from '../src/shared/cache/cache';
 import { deletePost, listPosts } from '../src/shared/posts/api';
+import { postKeys } from '../src/shared/posts/cache';
 import { clearSession, getEndReason, getSession, setSession } from '../src/shared/session/session';
 import { gv, hv, mockApi } from './setup';
 
@@ -97,6 +98,35 @@ describe('hợp đồng request', () => {
             },
         }));
         expect((await getComments('p', 0)).items.map((c) => c.id)).toEqual(['c2']);
+    });
+
+    it('không gửi add_post khi bài tập mới thiếu một góc', async () => {
+        setSession(gv);
+        const calls = mockApi();
+        await expect(createExercise({ described: '', left: new File(['v'], 'a.mp4') })).rejects.toThrow('Cần đủ');
+        expect(calls).toHaveLength(0);
+    });
+
+    it.each([[413, 'vượt giới hạn'], [415, 'không hỗ trợ']] as const)('hiểu lỗi tải video HTTP %i kể cả khi proxy trả HTML', async (status, message) => {
+        mockApi(() => ({ status, raw: '<html></html>' }));
+        await expect(apiRequest('add_post', { multipart: true })).rejects.toThrow(message);
+    });
+
+    it('chỉ xóa bản lưu của bài tập được sửa hoặc xóa thành công', async () => {
+        setSession(gv);
+        const first = postKeys(gv.userId, 'p1');
+        const other = postKeys(gv.userId, 'p2');
+        writeCache(first.detail, { id: 'p1' });
+        writeCache(other.detail, { id: 'p2' });
+        mockApi(() => ({ code: '1010' }));
+        await expect(updateExercise('p1', { described: 'Sửa' })).rejects.toThrow();
+        expect(readCache(first.detail)).toBeTruthy();
+        mockApi();
+        await updateExercise('p1', { described: 'Sửa' });
+        expect(readCache(first.detail)).toBeUndefined();
+        expect(readCache(other.detail)).toBeTruthy();
+        await deletePost('p2');
+        expect(readCache(other.detail)).toBeUndefined();
     });
 
     it('bài tập, trang cá nhân', async () => {
