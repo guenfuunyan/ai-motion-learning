@@ -1,8 +1,8 @@
+
 import { PAGE_SIZE } from '../../config';
 import { apiRequest, orIfNoData } from '../../shared/api/http';
 import type { Page } from '../../shared/api/types';
 import { toIsoDate } from '../../shared/posts/normalize';
-import { getSession } from '../../shared/session/session';
 
 export type NotificationKind = 'like' | 'comment' | 'post' | 'enrollment' | 'message' | 'report' | 'login' | 'other';
 
@@ -81,18 +81,19 @@ function normalizeNotification(raw: unknown): NotificationItem {
 }
 
 export async function listNotifications(page: number, group = '0'): Promise<Page<NotificationItem>> {
-    const userId = getSession()?.userId;
+    // BE2-017: Không truyền userId khi lấy thông báo cá nhân.
+    // Backend tự xác định người dùng thông qua token.
     const data = await orIfNoData(
         apiRequest<unknown>('get_notification', {
             body: {
                 index: String(page),
                 count: String(PAGE_SIZE),
-                userId,
                 group,
             },
         }),
         [],
     );
+
     const obj = asRecord(data);
     const rawList = Array.isArray(data)
         ? data
@@ -101,6 +102,7 @@ export async function listNotifications(page: number, group = '0'): Promise<Page
           : Array.isArray(obj.notifications)
             ? obj.notifications
             : [];
+
     const items = rawList.map(normalizeNotification).filter((n) => n.id);
     return { items, hasMore: rawList.length >= PAGE_SIZE };
 }
