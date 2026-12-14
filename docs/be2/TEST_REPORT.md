@@ -5,7 +5,7 @@
 - **Dự án:** AI Motion Learning – Skill Assessment
 - **Người thực hiện:** Đào Trọng Công
 - **Vai trò:** BE/AI Integration & Technical Support (BE2)
-- **Ngày cập nhật:** 13/12/2026
+- **Ngày cập nhật:** 14/12/2026
 - **Môi trường kiểm thử:** Local Development
 
 ## 2. Mục tiêu thực hiện
@@ -30,8 +30,12 @@
 
 | Repository | Commit |
 |---|---|
-| Frontend – ai-motion-learning | c417428 |
-| Backend – beta | 352635d |
+| Frontend – ai-motion-learning (giai đoạn trước) | `c417428` |
+| Backend – beta (giai đoạn trước) | `352635d` |
+| Frontend – ai-motion-learning, main tích hợp | `7ca6a54` |
+| Backend – beta, main tích hợp | `97f0aa2` |
+
+Kiểm thử tự động Frontend gần nhất thực hiện tại `27a36fa` (84/84 PASS); PR #5 hợp nhất code này vào main. Kiểm thử Backend thực hiện trên nội dung bản sửa được commit tại `97f0aa2`. Kiểm thử E2E thực hiện trên hai nhánh main tích hợp nêu trên.
 
 ## 4. Các công việc đã hoàn thành
 
@@ -84,7 +88,7 @@ Thông tin xác thực và video cá nhân không được đưa lên repository
 
 Đã xây dựng chương trình kiểm thử Socket.IO độc lập bằng Node.js và socket.io-client.
 
-Chưa xác nhận đầy đủ Chat Realtime trên giao diện Frontend và Firebase Cloud Messaging.
+Đã tích hợp Chat và Notification Realtime trên Frontend qua Socket.IO xác thực token, quản lý kết nối theo phiên đăng nhập và cập nhật dữ liệu bằng REST khi nhận sự kiện. Đã thực hiện RT-01 đến RT-09: gửi/nhận tin nhắn, xóa tin nhắn, cập nhật danh sách hội thoại, thông báo, nhiều tab, đăng xuất, reconnect và duy trì kết nối sau 300 giây. Kết quả đạt trong phạm vi kiểm tra thực tế; một số thao tác được xác nhận bởi người kiểm thử, không có log độc lập cho mọi tiêu chí. Chưa xác nhận FCM thực tế hoặc đồng bộ sự kiện bị bỏ lỡ khi offline.
 
 ### 4.5. Kiểm thử tích hợp FE – BE – AI
 
@@ -124,6 +128,56 @@ Sau khi kiểm thử, đã khôi phục MOCK_GRADING=true và xác minh chức n
 
 Không chỉnh sửa source code hoặc file cấu hình .env gốc để thực hiện các kịch bản này.
 
+### 4.7. Phát triển và bàn giao thay đổi tích hợp
+
+| Mã | Thay đổi | Kết quả |
+|---|---|---|
+| BE2-015 | Loại bỏ timeout 200 giây sau khi kết nối Socket.IO đã xác thực; giữ nguyên kiểm tra quyền hội thoại | Đã push Backend main; RT-09 nhận thông báo sau hơn 300 giây |
+| BE2-016 | Chuẩn hóa trường `lastmessage` trong API hội thoại | Đã merge Frontend; kiểm thử lại thành công |
+| BE2-017 | Bỏ `userId` không cần thiết khi học viên lấy thông báo của chính mình | Đã merge Frontend; không còn lỗi 1009 trong luồng đã kiểm tra |
+| BE2-018 | Khó tìm vị trí xem điểm; bộ đếm bình luận tính cả SystemBot | Điểm hiển thị đúng ở trang chi tiết; ghi nhận UX, chưa sửa code |
+
+| Bàn giao | Commit / PR |
+|---|---|
+| Frontend Realtime | `251bc24`, `6df2532` |
+| Đồng bộ Frontend với main | `27a36fa` |
+| PR #5 Frontend | `7ca6a54` (merged) |
+| PR #6 bản patch Backend | `bc08ea2` (merged) |
+| Backend chính thức | `97f0aa2` (đã push main sau khi được cấp quyền) |
+
+### 4.8. Kiểm thử tự động
+
+| Bộ kiểm thử | Kết quả | Lệnh |
+|---|---|---|
+| Backend Jest | 30/30 suites; 311 PASS, 2 skipped, 0 failed | `npm test -- --runInBand` |
+| Frontend Vitest | 12/12 files; 84/84 PASS, 0 failed | `npm test -- --maxWorkers=1` |
+| Frontend TypeScript | PASS | `npm run typecheck` |
+| Backend build | PASS | `npm run build` |
+| Tổng test tự động | 395 PASS, 2 skipped, 0 failed | Không bao gồm E2E thủ công |
+
+Jest có log lỗi được bắt trong các test liên quan đến mock thông báo và Elasticsearch fallback; các suite vẫn PASS. Không coi các log này là bằng chứng đã kiểm thử đầy đủ những nhánh xử lý đó. Vitest chạy một worker do giới hạn bộ nhớ local. Chưa chạy lại toàn bộ test tự động sau merge PR #5; số liệu lấy từ lần chạy trước merge trên nội dung đã kiểm thử.
+
+### 4.9. Kiểm thử End-to-End trên main (14/12/2026)
+
+Sử dụng GiangVienDemo, HocVienDemo và tài khoản thử nghiệm HocVien2 (sau đó đổi tên HocVien2 E2E). Năm dịch vụ đã lắng nghe đúng cổng, 16 migration đã áp dụng. Chỉ sử dụng dữ liệu thử nghiệm phù hợp; không đưa thông tin xác thực hay video cá nhân lên GitHub.
+
+| Mã | Kịch bản | Kết quả ghi nhận | Giới hạn / bằng chứng |
+|---|---|---|---|
+| E2E-01 | Đăng nhập và phân quyền | Đạt luồng chính | Hai vai trò và danh sách liên quan hiển thị đúng; chưa kiểm thử toàn bộ quyền API |
+| E2E-02 | Tìm kiếm và đăng ký khóa học | Đạt luồng chính | HocVien2 chờ duyệt, giảng viên nhận yêu cầu; chưa có bằng chứng thao tác tìm kiếm |
+| E2E-03 | Giảng viên duyệt học viên | Đạt theo xác nhận | Người kiểm thử xác nhận ổn; HocVien2 có khóa học và thông báo chấp nhận |
+| E2E-04 | Đăng bài mẫu hai video | Đạt luồng chính | Bài đăng mới và thông báo xuất hiện; không có bằng chứng riêng cho mọi tiêu chí phát video |
+| E2E-05 | Xem và nộp bài | Đạt luồng chính | Bài nộp lúc 02:10, hai video hiển thị, liên kết bài mẫu có trên trang chi tiết |
+| E2E-06 | Chuyển yêu cầu chấm điểm | PASS (Mock) | Hai job success, điểm trái/phải/trung bình đều 0, Backend lưu kết quả |
+| E2E-07 | Hiển thị điểm | Đạt phía học viên; chờ chốt team | Trang chi tiết hiển thị 0 và sai lệch hai góc; kiểm tra phía giảng viên và F5 còn thiếu |
+| E2E-08 | Like và bình luận | Đạt phần bình luận | Hai bên thấy hai bình luận; Like/Unlike và lưu sau F5 chưa xác nhận riêng |
+| E2E-09 | Chat và Notification Realtime | Đạt luồng chính | Hội thoại mới và thông báo hiển thị; kiểm tra hai chiều/không F5 dựa trên xác nhận người kiểm thử |
+| E2E-10 | Cài đặt thông báo | PASS luồng ON/OFF/RE-ON | OFF không thêm thông báo, bật lại có thông báo; lưu cài đặt sau F5 chưa xác nhận riêng |
+| E2E-11 | Quản lý tài khoản | Đạt luồng chính | Tên và giới thiệu mới hiển thị, khóa học/bài nộp còn nguyên; ảnh đại diện, F5 và đồng bộ phía giảng viên chưa xác nhận |
+| E2E-12 | Đăng xuất, mất mạng và reconnect | Đạt theo xác nhận | Người kiểm thử báo ổn; chưa có log riêng cho tất cả tiêu chí, chưa kiểm tra catch-up dữ liệu offline |
+
+Đã thực hiện đủ 12 kịch bản, nhưng không kết luận 12/12 PASS toàn bộ tiêu chí. Kết quả AI chỉ ở chế độ Mock. Các tiêu chí chưa xác nhận cần được chốt với team.
+
 ## 5. Tổng hợp kết quả kiểm thử AI Integration
 
 | Trạng thái | Số lượng | Tỷ lệ |
@@ -133,11 +187,13 @@ Không chỉnh sửa source code hoặc file cấu hình .env gốc để thực
 | Chưa xác minh hoặc chờ thống nhất | 3 | 12% |
 | Tổng cộng | 25 | 100% |
 
-Ba test case chưa hoàn thành:
+Ba test case chưa hoàn thành ở lần tổng hợp trước:
 
-1. AI-14: Nộp bài với một video.
-2. AI-18: Hỗ trợ kết quả HTML/ZIP.
-3. AI-19: Tích hợp AI Server thực tế.
+1. AI-14: Nộp bài với một video. Dương đã xác nhận hợp đồng hiện tại yêu cầu đủ hai video; kiểm thử từ chối một video chưa được xác nhận riêng.
+2. AI-18: Hỗ trợ kết quả HTML/ZIP. Chưa có hợp đồng API cho chức năng này.
+3. AI-19: Tích hợp AI Server thực tế. Chưa xác nhận môi trường và kết quả thật.
+
+Giữ nguyên thống kê lịch sử 22/25; không cộng các kịch bản E2E mới vào bộ test này.
 
 Tỷ lệ trên chỉ phản ánh bộ 25 test case tích hợp đã xây dựng, không phải tỷ lệ hoàn thành toàn bộ dự án.
 
@@ -156,7 +212,7 @@ Trong quá trình rà soát và kiểm thử Backend, đã ghi nhận các vấn
 - Phạm vi tích hợp Firebase FCM và RTDB.
 - Yêu cầu nộp bài với một hoặc hai video.
 
-Các vấn đề phát hiện thông qua rà soát source code cần được kiểm thử xác nhận và thống nhất phạm vi xử lý với BE Integration Lead.
+Các vấn đề xác thực Socket.IO, quản lý nhiều socket và quyền hội thoại đã có cải tiến Backend tại `0e696a4`; BE2-015 đến BE2-017 đã được xử lý như mục 4.7. Các kiểm tra phân quyền, thu hồi phiên dài hạn, trạng thái chặn và phạm vi Firebase còn cần xác nhận đầy đủ với BE Integration Lead.
 
 Chi tiết xem tại [KNOWN_ISSUES.md](./KNOWN_ISSUES.md).
 
@@ -165,21 +221,21 @@ Chi tiết xem tại [KNOWN_ISSUES.md](./KNOWN_ISSUES.md).
 ### Dương – BE Integration Lead
 
 - Xác nhận phạm vi xử lý các vấn đề Backend.
-- Thống nhất nghiệp vụ nộp một hoặc hai video.
+- Đã thống nhất yêu cầu đủ hai video; xác nhận kiểm thử trường hợp thiếu video.
 - Xác nhận API contract của Grading Server thực tế.
 - Thống nhất phạm vi sử dụng Firebase.
 
 ### Trọng – Frontend
 
 - Bàn giao kết quả kiểm thử tích hợp FE – BE – AI.
-- Xác nhận yêu cầu nộp bài với một video.
+- Đối chiếu giao diện với yêu cầu nộp đủ hai video.
 - Phối hợp khi có dữ liệu kết quả từ AI Server thực tế.
 
 ### Nhân – Chat và Notification
 
 - Bàn giao kết quả kiểm thử Notification API.
 - Bàn giao kết quả kiểm thử Socket.IO.
-- Phối hợp kiểm thử Chat Realtime trên Frontend.
+- Đã phối hợp tích hợp và kiểm thử Chat Realtime trên Frontend; tiếp tục xác minh các trường hợp còn thiếu.
 - Thống nhất cơ chế thông báo khi người dùng offline.
 
 ### Dũng – Account và Course
@@ -190,13 +246,14 @@ Chi tiết xem tại [KNOWN_ISSUES.md](./KNOWN_ISSUES.md).
 
 ## 8. Công việc còn lại
 
-- Xác nhận yêu cầu nộp bài với một video.
-- Kiểm tra phân quyền API regrade_post phía Backend.
-- Kiểm thử Chat Realtime đầy đủ trên Frontend.
-- Thống nhất phạm vi Firebase FCM và RTDB.
-- Xác nhận khả năng hỗ trợ HTML/ZIP.
-- Xử lý các vấn đề Backend sau khi thống nhất phạm vi.
+- Chốt với team vị trí xem kết quả điểm, kiểm tra phía giảng viên và các tiêu chí E2E còn thiếu bằng chứng.
+- Kiểm tra từ chối bài nộp chỉ có một video theo hợp đồng yêu cầu hai video.
+- Kiểm tra phân quyền API `regrade_post` phía Backend.
+- Xác minh thu hồi phiên Socket.IO dài hạn và đồng bộ dữ liệu bỏ lỡ khi offline.
+- Thống nhất phạm vi Firebase FCM và RTDB; kiểm thử FCM thực tế nếu thuộc phạm vi.
+- Xác nhận khả năng hỗ trợ HTML/ZIP theo hợp đồng API.
 - Kiểm thử tích hợp AI Server thực tế trong phạm vi được phê duyệt.
+- Thống nhất môi trường triển khai, chạy lại test tự động trên main cuối cùng và bổ sung bằng chứng E2E.
 
 ## 9. Giới hạn của kết quả kiểm thử
 
@@ -218,4 +275,4 @@ Notification API, Device Token API và kết nối Socket.IO cũng đã được
 
 Kết quả kiểm thử tạo cơ sở cho việc tiếp tục tích hợp AI Server thực tế và phối hợp hoàn thiện các chức năng còn lại.
 
-Trong giai đoạn này, đóng góp chính của BE2 là thiết lập môi trường, kiểm thử tích hợp, xử lý sự cố local, rà soát kỹ thuật và tài liệu hóa kết quả. Chưa thực hiện thay đổi logic source code gốc của nhóm.
+Trong giai đoạn trước, BE2 tập trung thiết lập môi trường, kiểm thử, xử lý sự cố và tài liệu hóa. Giai đoạn tiếp theo đã trực tiếp tích hợp Socket.IO trên Frontend, sửa BE2-015/016/017, bổ sung test hồi quy và phối hợp hợp nhất code lên hai repository chính thức. Hệ thống local đã vận hành qua các luồng chính; chưa đủ căn cứ kết luận sẵn sàng triển khai production hoặc AI/FCM thật hoạt động đầy đủ.
