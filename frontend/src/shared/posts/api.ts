@@ -4,6 +4,8 @@ import { PAGE_SIZE } from '../../config';
 import { ApiError, Code } from '../api/errors';
 import { apiRequest, orIfNoData } from '../api/http';
 import type { Page, PostSummary } from '../api/types';
+import { getSession } from '../session/session';
+import { invalidatePosts } from './cache';
 import { toPostSummary, type RawPost } from './normalize';
 
 /**
@@ -41,5 +43,7 @@ export async function checkNewItems(latestPostId: string): Promise<boolean> {
 
 // [NOI:BE-02] Route này của backend không nhận token (xem phần cảnh báo bảo mật trong NOI-CODE.md).
 export async function deletePost(postId: string): Promise<void> {
+    const userId = getSession()?.userId;
     await apiRequest(`delete_post/${encodeURIComponent(postId)}`, { method: 'DELETE', auth: false });
+    invalidatePosts(userId, postId);
 }

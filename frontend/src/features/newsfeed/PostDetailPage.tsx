@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { errorMessage } from '../../shared/api/errors';
+import { errorMessage, isNetworkError } from '../../shared/api/errors';
 import type { PostSummary } from '../../shared/api/types';
+import { readCache, writeCache } from '../../shared/cache/cache';
 import { can } from '../../shared/permissions/permissions';
 import { getPost } from '../../shared/posts/api';
-import { useSession } from '../../shared/session/session';
+import { accessLost, invalidatePosts, postKeys } from '../../shared/posts/cache';
+import { getSession, useSession } from '../../shared/session/session';
 import { ErrorBanner, Loading, PageHeader } from '../../shared/ui';
 import { SubmitExerciseButton } from '../exercises/SubmitExerciseButton';
 import { GradePanel } from '../grading/GradePanel';
@@ -18,24 +20,29 @@ function PostDetail({ postId }: { postId: string }) {
     const [version, setVersion] = useState(0);
     const [eligibleAuthor, setEligibleAuthor] = useState('');
     const [ownedExercise, setOwnedExercise] = useState('');
-    const refresh = () => { setError(''); setVersion((value) => value + 1); };
+    const refresh = () => { setPost(undefined); setError(''); setVersion((value) => value + 1); };
 
     useEffect(() => {
         let active = true;
+        const { detail } = postKeys(userId, postId);
         getPost(postId).then((loaded) => {
-            if (active) setPost(loaded);
+            if (!active || getSession()?.userId !== userId) return;
+            if (loaded.isBlocked || loaded.banned) invalidatePosts(userId, postId);
+            else writeCache(detail, loaded);
+            setPost(loaded);
         }).catch((e) => {
-            if (active) {
-                setPost(undefined);
-                setError(errorMessage(e));
-            }
+            if (!active || getSession()?.userId !== userId) return;
+            if (accessLost(e)) invalidatePosts(userId, postId);
+            const saved = isNetworkError(e) ? readCache<PostSummary>(detail) : undefined;
+            setPost(saved);
+            setError(saved ? `${errorMessage(e)} Đang xem bản đã lưu của bài viết. Video cần kết nối mạng.` : errorMessage(e));
         });
         return () => { active = false; };
     }, [postId, userId, version]);
 
     const visible = post && !post.isBlocked && !post.banned;
-    const authorToCheck = visible && can(role, 'submitExercise') && !post.exerciseId && post.author.id !== userId ? post.author.id : '';
-    const exerciseToCheck = visible && can(role, 'regrade') ? post.exerciseId : '';
+    const authorToCheck = visible && !error && can(role, 'submitExercise') && !post.exerciseId && post.author.id !== userId ? post.author.id : '';
+    const exerciseToCheck = visible && !error && can(role, 'regrade') ? post.exerciseId : '';
 
     useEffect(() => {
         if (!authorToCheck) return;
@@ -50,7 +57,7 @@ function PostDetail({ postId }: { postId: string }) {
         if (!exerciseToCheck) return;
         let active = true;
         getPost(exerciseToCheck).then((exercise) => {
-            if (active) setOwnedExercise(exercise.author.id === userId ? exerciseToCheck : '');
+            if (active) setOwnedExercise(exercise.author.id === userId && !exercise.isBlocked && !exercise.banned ? exerciseToCheck : '');
         }).catch(() => { if (active) setOwnedExercise(''); });
         return () => { active = false; };
     }, [exerciseToCheck, userId, version]);
@@ -67,7 +74,7 @@ function PostDetail({ postId }: { postId: string }) {
                         {post.exerciseId && (
                             <>
                                 <Link to={`/posts/${encodeURIComponent(post.exerciseId)}`}>Xem bài tập mẫu</Link>
-                                <GradePanel key={post.id} postId={post.id} allowRegrade={!!exerciseToCheck && ownedExercise === exerciseToCheck} />
+                                <GradePanel key={post.id} postId={post.id} cachedOnly={!!error} allowRegrade={!!exerciseToCheck && ownedExercise === exerciseToCheck} />
                             </>
                         )}
                     </>

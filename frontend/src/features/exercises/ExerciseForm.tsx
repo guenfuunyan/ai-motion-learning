@@ -4,7 +4,7 @@ import type { ExerciseFormProps } from '../../integration/contracts';
 import { Code, errorMessage, isCode } from '../../shared/api/errors';
 import { AppButton, ErrorBanner } from '../../shared/ui';
 import { textLength } from '../interactions/CommentInput';
-import { createExercise, updateExercise } from './api';
+import { createExercise, updateExercise, uploadErrorMessage } from './api';
 import { UploadProgress } from './UploadProgress';
 import { VideoFields, useVideoSelection } from './VideoFields';
 import { DESCRIBED_MAX } from './videoCheck';
@@ -20,14 +20,14 @@ export function ExerciseForm({ exercise, onDone, onCancel, embedded, onBusyChang
     const [busy, setBusy] = useState(false);
     const [percent, setPercent] = useState<number | null>(null);
     const [error, setError] = useState('');
-    const videos = useVideoSelection();
+    const videos = useVideoSelection(() => setError(''));
     const length = textLength(described);
 
     async function submit(event: FormEvent) {
         event.preventDefault();
         if (busy || videos.checking || videos.invalid) return;
         if (length > DESCRIBED_MAX) return setError(`Nội dung tối đa ${DESCRIBED_MAX} ký tự.`);
-        if (!exercise && (!videos.left || !videos.right)) return setError('Cần đủ video góc trái và góc phải.');
+        if (!exercise && !videos.complete) return;
         setBusy(true);
         onBusyChange?.(true);
         setPercent(null);
@@ -38,7 +38,8 @@ export function ExerciseForm({ exercise, onDone, onCancel, embedded, onBusyChang
             else await createExercise(input, setPercent);
             onDone();
         } catch (e) {
-            setError(isCode(e, Code.DONE_PREVIOUSLY) ? 'Không thể sửa vì đã có học viên nộp bài.' : errorMessage(e));
+            if (!exercise) setError(uploadErrorMessage(e));
+            else setError(isCode(e, Code.DONE_PREVIOUSLY) ? 'Không thể sửa vì đã có học viên nộp bài.' : errorMessage(e));
         } finally {
             setBusy(false);
             onBusyChange?.(false);
@@ -60,7 +61,7 @@ export function ExerciseForm({ exercise, onDone, onCancel, embedded, onBusyChang
             <ErrorBanner message={error} />
             <div className="row end">
                 <AppButton variant="secondary" disabled={busy} onClick={onCancel}>Hủy</AppButton>
-                <AppButton type="submit" loading={busy} disabled={videos.checking || videos.invalid}>
+                <AppButton type="submit" loading={busy} disabled={videos.checking || videos.invalid || (!exercise && !videos.complete)}>
                     {busy ? 'Đang gửi…' : exercise ? 'Lưu thay đổi' : 'Đăng bài tập'}
                 </AppButton>
             </div>

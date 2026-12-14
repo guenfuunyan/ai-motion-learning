@@ -21,6 +21,8 @@ export const Code = {
     NETWORK: 'NETWORK',
     TIMEOUT: 'TIMEOUT',
     SERVER: 'HTTP_500',
+    UPLOAD_TOO_LARGE: 'HTTP_413',
+    UNSUPPORTED_MEDIA: 'HTTP_415',
     BAD_RESPONSE: 'BAD_RESPONSE',
 } as const;
 
@@ -40,6 +42,8 @@ const MESSAGES: Record<string, string> = {
     [Code.NETWORK]: 'Mất kết nối tới máy chủ.',
     [Code.TIMEOUT]: 'Máy chủ phản hồi quá lâu, vui lòng thử lại.',
     [Code.SERVER]: 'Lỗi hệ thống.',
+    [Code.UPLOAD_TOO_LARGE]: 'Tệp tải lên vượt giới hạn của máy chủ. Hãy chọn tệp nhỏ hơn.',
+    [Code.UNSUPPORTED_MEDIA]: 'Máy chủ không hỗ trợ định dạng tệp này. Hãy chọn tệp khác.',
     [Code.BAD_RESPONSE]: 'Dữ liệu trả về không hợp lệ.',
 };
 
