@@ -28,7 +28,6 @@ DATABASE_PATH = DATA_DIR / "jobs.sqlite3"
 API_KEY = os.getenv("MEDIA_API_KEY", "local-dev-key")
 API_SUBJECT = os.getenv("MEDIA_API_SUBJECT", "local-dev")
 MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_SIZE_MB", "500")) * 1024 * 1024
-MOCK_GRADING = os.getenv("MOCK_GRADING", "true").strip().lower() in {"1", "true", "yes", "on"}
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv"}
 CHUNK_SIZE = 1024 * 1024
 
@@ -233,12 +232,10 @@ async def run_grading_job(job_id: str) -> None:
             grade_pair,
             str(get_video(row["source_video_id_a"])[0]),
             str(get_video(row["source_video_id_b"])[0]),
-            MOCK_GRADING,
         )
         if not isinstance(result.get("score"), (int, float)) or not isinstance(result.get("raw_distance"), (int, float)):
             raise ValueError("Grading adapter must return numeric score and raw_distance")
-        if MOCK_GRADING:
-            result["is_mock"] = True
+        result["is_mock"] = True
         with database() as connection:
             connection.execute(
                 "UPDATE jobs SET status = 'success', job_output = ?, updated_at = ? WHERE job_id = ?",

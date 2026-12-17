@@ -2,7 +2,7 @@
 
 Thư mục này chứa một service FastAPI chạy local, tương thích với API contract trong [`thông tin chung/media-grading-server-local.md`](../th%C3%B4ng%20tin%20chung/media-grading-server-local.md). Service nhận và lưu video, phục vụ download có hỗ trợ HTTP Range, tạo grading job nền và cung cấp trạng thái job cho backend NestJS.
 
-> **Lưu ý:** mặc định `MOCK_GRADING=true`. Server trả `score: 0` và `raw_distance: 0` để kiểm tra tích hợp, kèm `is_mock: true`. Đây **không phải điểm AI thật**. Khi tắt mock mà chưa cài model, job sẽ chuyển sang `failed` thay vì trả điểm giả.
+> **Lưu ý:** đây là server mock/storage-only. Server lưu video và job metadata trong SQLite, không chạy AI/model inference, và trả kết quả mock cố định (`score: 0`, `raw_distance: 0`, `is_mock: true`) để kiểm tra tích hợp. Đây **không phải điểm AI thật**.
 
 ## Cấu trúc
 
@@ -121,15 +121,9 @@ curl -H 'X-WHAM-Subject: local-dev' \
 
 Trạng thái có thể là `queued`, `running`, `success` (kèm `job_output.score` và `job_output.raw_distance`) hoặc `failed` (kèm `error_summary`). Job và metadata video nằm trong SQLite; video nằm trong `data/videos/`. Nếu server khởi động lại trong khi job đang chạy, job đó được đánh dấu failed vì worker local không thể tiếp tục inference sau restart.
 
-## Gắn model AI thật
+## Chế độ mock/storage-only
 
-Cài model/codec phù hợp riêng cho dự án, sau đó thay nhánh mock trong `app/grading.py` bằng pipeline thật. Hàm `grade_pair(reference_video_path, student_video_path, mock)` cần trả về ít nhất:
-
-```json
-{"score": 85, "raw_distance": 0.12}
-```
-
-Tắt mock bằng `MOCK_GRADING=false` sau khi adapter thực đã sẵn sàng. Khi đó lỗi model/codec được báo thành job `failed`; server không tự suy diễn hay tạo điểm AI. Cần xác định rõ định dạng/FPS đầu vào, model weights, đồng bộ động tác, rubric/công thức điểm, ngưỡng lỗi và quyền sử dụng dữ liệu trước khi triển khai.
+Server không chạy model inference. `app/grading.py` chỉ xác nhận hai video đã tồn tại và trả kết quả mock cố định để các API upload/job/status có thể kiểm tra tích hợp. Muốn dùng AI thật, thay adapter này bằng pipeline riêng và cập nhật luồng xử lý job; không bật/mock điểm làm kết quả thật.
 
 ## Giới hạn và lưu ý an toàn
 

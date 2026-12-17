@@ -28,6 +28,7 @@ services:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
+      # TESTER TODO: replace credentials for the deployed Docker DB.
       - POSTGRES_USER=prisma
       - POSTGRES_PASSWORD=prisma
       - POSTGRES_DB=postgres
