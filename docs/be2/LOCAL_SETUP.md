@@ -1,5 +1,40 @@
 # BE2 – Local Environment Setup & Troubleshooting
 
+## C2 – Hướng dẫn local hiện hành
+
+Dùng repository chung, nhánh Cong-fix-backend-realtime-stability. Không áp dụng lại patch lịch sử đã có trong source. Không đổi .env đang hoạt động, giữ GRADING_MODE=client. Tất cả tài khoản thử nghiệm phải là tài khoản demo riêng; nhận credential qua kênh phù hợp và không lưu vào Git.
+
+Kiểm tra listener trước khi chạy để tránh trùng cổng. PostgreSQL và Elasticsearch sử dụng dịch vụ hiện có; không reset DB, chạy migration hoặc dừng Docker khi review tài liệu.
+
+    Get-NetTCPConnection -State Listen -LocalPort 3000,8000,8001 -ErrorAction SilentlyContinue
+
+Từ thư mục backend:
+
+    npm run build
+    npm run start:prod
+
+Entry point là dist/src/main.js, REST ở localhost:3000/it4788, Socket.IO ở localhost:3000. Xem mục FFmpeg bên dưới để xác định binary lỗi. Khi theo dõi backend, phân biệt tiến trình cũ với tiến trình mới và ghi PID, cổng, RAM, thời điểm lỗi; không log credential.
+
+C3 bỏ giá trị mặc định MEDIA_API_KEY và các credential Cloudinary khỏi source. Nếu môi trường yêu cầu xác thực, cấu hình MEDIA_API_KEY và, khi bật USE_CLOUDINARY, CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET qua môi trường local. Mẫu DB_PASSWORD và DATABASE_URL để trống, nhận giá trị phù hợp từ môi trường riêng của nhóm. Không đưa credential vào Git.
+
+Media mock hiện dùng cổng 8000 với môi trường Python riêng đã thiết lập. Root Media mock trả dữ liệu giả lập, không còn dùng MOCK_GRADING hoặc STORAGE_ONLY_MOCK để chuyển sang inference thật. Media API thử nghiệm độc lập trước đây ở môi trường pose-api, cổng 8001 nếu cần, không nối vào luồng hiện hành. C2 không thay đổi các môi trường này.
+
+Lệnh hồi quy khi BE Lead phê duyệt chạy lại, từ thư mục tương ứng:
+
+    # backend
+    npm run build
+    npm test -- --runInBand
+
+    # frontend
+    npm run typecheck
+    npm test -- --maxWorkers=1
+    npm run build
+
+Chạy test theo fixture cô lập. Không dùng dữ liệu thật cho write failure hoặc concurrency. Kết quả sau A2 đã ghi trong TEST_REPORT.md; các lệnh trên là hướng dẫn, C2 không chạy lại. Kiểm thử PostgreSQL thật và global E2E chưa thực hiện sau A1/A2.
+
+Các mục bên dưới lưu hướng dẫn lịch sử. Ưu tiên cấu hình và đường dẫn hiện hành ở mục C2; các bước thử nghiệm dựa trên biến MOCK_GRADING cũ không áp dụng cho phiên bản hiện tại.
+
+
 ## 1. Thông tin chung
 
 - **Dự án:** AI Motion Learning – Skill Assessment
@@ -199,9 +234,15 @@ Trạng thái yellow có thể xuất hiện khi Elasticsearch chạy trên mộ
 
 Mở cửa sổ PowerShell riêng:
 
-    cd "$env:USERPROFILE\Projects\beta"
-
+    # Từ thư mục backend của repository chung
     npm run start:dev
+
+Để chạy bản đã build, mở PowerShell tại thư mục `backend` của repository chung:
+
+    npm run build
+    npm run start:prod
+
+`start:prod` chạy `node dist/src/main.js`. Nếu cần theo dõi tiến trình trực tiếp từ PowerShell, chạy lệnh `node` đó từ cùng thư mục `backend`.
 
 Kết quả mong đợi:
 
@@ -227,14 +268,11 @@ Không đưa API Key, mật khẩu database hoặc nội dung file .env thực t
 
 Mở cửa sổ PowerShell riêng:
 
-    cd ([Environment]::GetFolderPath("Desktop"))
-    cd ai-motion-learning\media-grading-server
+    # Từ thư mục media-grading-server ở root repository chung
 
 Nếu chưa có Python Virtual Environment, thực hiện thiết lập theo README của Media Server.
 
 Đối với môi trường đã được thiết lập, chạy:
-
-    $env:MOCK_GRADING = "true"
 
     .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
@@ -257,11 +295,12 @@ Swagger API:
 
 ### Chế độ Mock Grading
 
-Khi MOCK_GRADING=true, server trả về dữ liệu giả lập:
+Media mock hiện trả về dữ liệu giả lập:
 
     {
         "score": 0.0,
-        "raw_distance": 0.0
+        "raw_distance": 0.0,
+        "is_mock": true
     }
 
 Các giá trị trên chỉ phục vụ kiểm thử tích hợp.
@@ -388,7 +427,9 @@ Chỉ thực hiện trên môi trường local riêng và khi không có tác v�
 - Thực hiện gửi lại bài nộp.
 - Kiểm tra kết quả.
 
-### 15.2. Grading Job thất bại
+### 15.2. Grading Job thất bại (kịch bản lịch sử)
+
+Kịch bản dưới đây ghi nhận cách kiểm thử ở phiên bản cũ. Hiện tại biến MOCK_GRADING không điều khiển adapter. Chỉ tham khảo kết quả lịch sử, không chạy các bước này trên hệ thống hiện hành.
 
 Dừng Media Server và khởi động lại với biến môi trường:
 
@@ -406,7 +447,9 @@ Thực hiện kiểm thử nộp bài và xác nhận:
 - Frontend hiển thị Không thể chấm điểm.
 - Học viên không nhìn thấy nút Chấm lại.
 
-### 15.3. Kiểm thử chấm lại
+### 15.3. Kiểm thử chấm lại (kịch bản lịch sử)
+
+Các bước bên dưới thuộc đợt kiểm thử cũ, giữ để đối chiếu báo cáo. C2 không tái thực hiện.
 
 Dừng Media Server và khởi động lại với:
 
@@ -471,17 +514,15 @@ Khởi động Media Server và kiểm tra lại cấu hình Backend.
 
 ### 16.4. FFmpeg báo lỗi spawn EFTYPE
 
-Sự cố đã gặp trong quá trình upload video trên Windows.
+Từ thư mục `backend`, kiểm tra đường dẫn và chạy binary đi kèm dependency:
 
-Tại thư mục Backend, kiểm tra và rebuild thư viện:
+    $ffmpegBinary = node -p "require('ffmpeg-static')"
+    Get-Item -LiteralPath $ffmpegBinary | Select-Object FullName, Length
+    & $ffmpegBinary -version
 
-    npm rebuild ffmpeg-static --foreground-scripts
+BE2-020 đã tái hiện với một `ffmpeg.exe` có header PE x64 hợp lệ nhưng bị cắt cụt. Nếu `-version` thất bại, giữ bản lỗi làm bằng chứng rồi tải lại binary đi kèm đúng phiên bản `ffmpeg-static` đã khóa. Installer bỏ qua tải lại khi thấy file đã tồn tại, vì vậy hãy chuyển tên file lỗi trước khi chạy `npm rebuild ffmpeg-static --foreground-scripts` và xác minh lại bằng `-version` trước khi thử upload. Có thể cấu hình `FFMPEG_BIN` trỏ đến một binary đã xác minh khi môi trường kiểm thử có sẵn binary phù hợp.
 
-Kiểm tra executable:
-
-    .\node_modules\ffmpeg-static\ffmpeg.exe -version
-
-Nếu executable vẫn lỗi, cần kiểm tra quá trình tải và cài đặt ffmpeg-static trước khi thử upload lại.
+Khi bước tạo hoặc lưu thumbnail thất bại, Backend ghi cảnh báo `Thumbnail failed` với giai đoạn và mã lỗi, giữ video gốc để bài đăng vẫn truy cập được và dọn thư mục tạm do request tạo. Khi lỗi nghiêm trọng thoát ra ngoài phạm vi xử lý, Backend ghi dòng `backend_fatal` chứa PID, thời gian chạy và RSS. Lấy mã thoát qua `$LASTEXITCODE` sau khi chạy trực tiếp bằng `node`. Nếu tiến trình bị hệ điều hành dừng đột ngột, hãy đối chiếu thời điểm và mã thoát từ bên ngoài tiến trình.
 
 ### 16.5. Uvicorn không dừng khi nhấn Ctrl+C
 
