@@ -1,5 +1,23 @@
 # BE2 – Known Issues & Technical Improvements
 
+## Cập nhật 18/12/2026 – tiếp nhận và rà soát bảo mật
+
+Chi tiết và bằng chứng: [`Dung-session.md`](../../Dung-session.md), [`SECURITY_AUDIT.md`](./SECURITY_AUDIT.md), [`AI3D_ASSET_LICENSE_MATRIX.md`](./AI3D_ASSET_LICENSE_MATRIX.md). Các thay đổi mã tương ứng **chưa commit** và chờ BE Lead xác nhận.
+
+| Hạng mục | Trạng thái mới | Ghi chú |
+|---|---|---|
+| `/users*` không xác thực, lộ `password`/`token` (SEC-01) | FIXED trong working tree, NEED CONFIRMATION | `TokenGuard` + `AdminGuard` (`ADMIN_PHONES`); đổi hợp đồng: không token trả 401 |
+| `DELETE /delete_post/:id` (SEC-02) | FIXED trong working tree, NEED CONFIRMATION | Chủ bài hoặc admin; thay cho quyết định A1 giữ legacy không token |
+| `videoId` công khai chèn đường dẫn media server (SEC-03) | FIXED | Whitelist ký tự, có test |
+| Quyền Admin (BE2-REVIEW-03) | PARTIAL | Không có role admin; GV tự đăng ký nên không phải admin. Các route `user_id` (SEC-04), `set_comment score` (SEC-09), `regrade_post` (SEC-10) còn mở cho mọi GV |
+| `verifyCode` trong response, chiếm tài khoản đăng xuất (SEC-05/06) | NEED CONFIRMATION | Kết luận từ đọc code, chưa chạy end-to-end |
+| Mật khẩu plaintext (SEC-07) | OPEN | Trái yêu cầu mã hóa dữ liệu privacy của đề |
+| Credential Cloudinary | OPEN | Giá trị thật có trong lịch sử `main` cục bộ (`d42b3de`, `1d4c7df`), chưa thấy trên `origin`; cần rotate |
+| BE2-014 | NEED CONFIRMATION (trước đây VERIFIED) | Đề gốc cho phép nộp 1 video, Frontend đang chặn |
+| Sửa/xóa comment | Không cần endpoint | Đề quy định không sửa/xóa comment |
+| A0.8 | BLOCKED, không đổi | GVHMR yêu cầu đăng ký dự án trước khi dùng; SMPL cấp cho cá nhân; chưa ai đăng ký |
+| PostgreSQL thật, E2E, FCM | NOT TESTED | Docker không chạy khi rà soát |
+
 ## C2 – Danh mục trạng thái hiện hành sau A2
 
 Các mục lịch sử bên dưới giữ nguyên giá trị tham chiếu theo thời điểm kiểm thử. Khi trạng thái khác nhau, dùng bảng C2 này cho review.

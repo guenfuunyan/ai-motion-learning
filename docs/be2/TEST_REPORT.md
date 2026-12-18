@@ -1,5 +1,20 @@
 # BE2 – Integration Testing Report
 
+## Đo lại 18/12/2026 (tiếp nhận BE2)
+
+Số liệu do người tiếp nhận tự chạy trên nhánh `Cong-fix-backend-realtime-stability-v2`, Windows, Node 24, `--runInBand` / `--maxWorkers=1`, `DATABASE_URL` giả, Prisma được mock. Chưa commit.
+
+| Phạm vi | Trước khi sửa | Sau khi sửa | Ghi chú |
+|---|---|---|---|
+| Backend build | PASS | PASS | |
+| Backend Jest | 37 suites, 402 PASS, 2 skipped | 40 suites, 507 PASS, 2 skipped, 0 FAIL | Báo cáo A2 ghi 38 suites / 414; chênh chưa giải thích |
+| Frontend typecheck | FAIL (thiếu `socket.io-client`) | PASS | Sau `npm ci` |
+| Frontend Vitest | 14 files, 109 PASS (sau `npm ci`) | 15 files, 121 PASS | Báo cáo A2 ghi 9 files / 68 |
+| BE2-015, BE2-019, Reconnect, Media API 35/35 | | Không chạy lại | Cần Socket.IO/Chrome/Python thật |
+| PostgreSQL thật, E2E, FCM | | NOT TESTED | Docker daemon không chạy |
+
+Test mới: `users.access-control.spec.ts`, `delete-post.spec.ts`, `media-video-id.spec.ts` (Backend); `admin.test.tsx` và phần "xác thực bằng header" trong `api.test.ts` (Frontend). Chi tiết trong [`Dung-session.md`](../../Dung-session.md).
+
 ## C2 – Kết quả nghiệm thu mới nhất
 
 Các số liệu dưới đây là kết quả đã ghi nhận và được nghiệm thu trước C2. C2 chỉ cập nhật tài liệu, không chạy lại test. Những số liệu ở mục cũ là lịch sử từng đợt, không cộng dồn vào kết quả hiện tại.
