@@ -107,6 +107,7 @@ export class UserInfoController {
             coverImage?: Express.Multer.File[];
         },
     ) {
+        await this.profileService.authenticateProfileUpdate(dto.token);
         let avatarUrl: string | undefined = dto.avatar;
         if (files?.avatar?.[0]) {
             avatarUrl = await this.mediaService.uploadImage(files.avatar[0]);

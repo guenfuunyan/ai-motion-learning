@@ -26,7 +26,7 @@ const mockUser: User = {
 const mockOtherUser: User = {
     ...mockUser,
     id: 'user-b',
-    phonenumber: '0987654321',
+    phonenumber: '0000000002',
     username: 'otheruser',
     token: 'tok-b',
 };
@@ -219,6 +219,14 @@ describe('ProfileService', () => {
     });
 
     describe('setUserInfo', () => {
+        it('rejects a locked account before updating profile', async () => {
+            prisma.user.findFirst.mockResolvedValue(mockLockedUser);
+            prisma.user.update.mockClear();
+            await expect(service.setUserInfo({ token: 'fixture', username: 'newname' }))
+                .rejects.toMatchObject({ code: ResponseCode.ACCOUNT_LOCKED });
+            expect(prisma.user.update).not.toHaveBeenCalled();
+        });
+
         it('TC1: should update user info successfully', async () => {
             const updatedUser = { ...mockUser, username: 'newname' };
             prisma.user.findFirst.mockResolvedValue(mockUser);

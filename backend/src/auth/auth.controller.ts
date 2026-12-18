@@ -70,6 +70,7 @@ export class AuthController {
         @Body() dto: ChangeInfoAfterSignupDto,
         @UploadedFiles() files: { avatar?: Express.Multer.File[] },
     ) {
+        await this.authService.authenticateSignupProfile(dto.token);
         let avatarUrl: string | undefined = dto.avatar;
         if (files?.avatar?.[0]) {
             avatarUrl = await this.mediaService.uploadImage(files.avatar[0]);

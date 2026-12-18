@@ -310,15 +310,24 @@ export class CoursesService implements ICourseQuery {
         if (requester.status === 'LOCKED') {
             throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
         }
+        if (requester.role !== 'HV') {
+            throw new ApiException(ResponseCode.NOT_ACCESS, 'Not access');
+        }
 
         const teacher = await this.prisma.user.findUnique({ where: { id: course_id } });
-        if (!teacher || teacher.role !== 'GV') {
+        if (!teacher || teacher.role !== 'GV' || teacher.status === 'LOCKED') {
             throw new ApiException(ResponseCode.USER_NOT_VALIDATED, 'User not validated');
         }
 
         const student = await this.prisma.user.findUnique({ where: { id: user_id } });
         if (!student) {
             throw new ApiException(ResponseCode.USER_NOT_VALIDATED, 'User not validated');
+        }
+        if (requester.id !== student.id || student.role !== 'HV') {
+            throw new ApiException(ResponseCode.NOT_ACCESS, 'Not access');
+        }
+        if (student.status === 'LOCKED') {
+            throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
         }
 
         const isBlocked = await this.prisma.block.findFirst({

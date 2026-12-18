@@ -2,6 +2,7 @@ import { Injectable, CanActivate, ExecutionContext, UnauthorizedException } from
 import { Request } from 'express';
 import { PrismaService } from '../../prisma/prisma.service.ts';
 import { User, UserStatus } from '@prisma/client';
+import { SYSTEM_BOT_USER_ID } from '../constants/system-bot.ts';
 
 interface CustomRequest extends Request {
     body: { token?: string };
@@ -27,7 +28,7 @@ export class TokenGuard implements CanActivate {
             where: { token: token },
         });
 
-        if (!user) {
+        if (!user || user.id === SYSTEM_BOT_USER_ID) {
             throw new UnauthorizedException({
                 code: '9998',
                 message: 'Token is invalid',

@@ -71,6 +71,15 @@ describe('CoursesService - setRequestCourse', () => {
     });
 
     // TC2: Token sai
+    it('rejects a request submitted on behalf of another student before writing', async () => {
+        mockPrisma.user.findFirst.mockResolvedValue({ id: 'requester', role: 'HV', status: 'ACTIVE' });
+        mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'teacher', role: 'GV', status: 'ACTIVE' })
+            .mockResolvedValueOnce({ id: 'other-student', role: 'HV', status: 'ACTIVE' });
+        await expect(service.setRequestCourse('fixture-token', 'teacher', 'other-student'))
+            .rejects.toMatchObject({ code: ResponseCode.NOT_ACCESS });
+        expect(mockPrisma.enrollmentRequest.create).not.toHaveBeenCalled();
+    });
+
     it('TC2: invalid token - throws ApiException TOKEN_INVALID', async () => {
         mockPrisma.user.findFirst.mockResolvedValue(null);
 

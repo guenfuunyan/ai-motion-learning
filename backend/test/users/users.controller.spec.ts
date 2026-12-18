@@ -71,6 +71,7 @@ describe('UsersController', () => {
 describe('UserInfoController', () => {
     let controller: UserInfoController;
     let profileService: ProfileService;
+    let mediaService: MediaService;
 
     const mockUser = { id: 'user-1' } as User;
     const mockProfile = { id: 'user-1', username: 'test' };
@@ -84,6 +85,7 @@ describe('UserInfoController', () => {
                     useValue: {
                         getUserInfo: jest.fn().mockResolvedValue(mockProfile),
                         setUserInfo: jest.fn(),
+                        authenticateProfileUpdate: jest.fn(),
                     },
                 },
                 {
@@ -114,10 +116,19 @@ describe('UserInfoController', () => {
 
         controller = module.get<UserInfoController>(UserInfoController);
         profileService = module.get<ProfileService>(ProfileService);
+        mediaService = module.get<MediaService>(MediaService);
     });
 
     it('should be defined', () => {
         expect(controller).toBeDefined();
+    });
+
+    it('does not upload a profile image if authentication fails', async () => {
+        jest.spyOn(profileService, 'authenticateProfileUpdate').mockRejectedValue(new Error('Not authorized'));
+        await expect(controller.setUserInfo({ token: 'fixture' }, { avatar: [{} as Express.Multer.File] }))
+            .rejects.toThrow('Not authorized');
+        expect(mediaService.uploadImage).not.toHaveBeenCalled();
+        expect(profileService.setUserInfo).not.toHaveBeenCalled();
     });
 
     describe('getUserInfo', () => {
