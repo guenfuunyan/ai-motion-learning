@@ -41,9 +41,10 @@ export async function checkNewItems(latestPostId: string): Promise<boolean> {
     return Number(data.new_items) > 0;
 }
 
-// [NOI:BE-02] Route này của backend không nhận token (xem phần cảnh báo bảo mật trong NOI-CODE.md).
+// [NOI:BE-02] Token đi bằng header Authorization: Bearer. Backend chỉ cho chủ bài hoặc GV xóa (người khác nhận 1009).
+// FE đã nối sẵn; cần backend bản có guard (đang chờ BE Lead xác nhận), chưa chạy với backend thật.
 export async function deletePost(postId: string): Promise<void> {
     const userId = getSession()?.userId;
-    await apiRequest(`delete_post/${encodeURIComponent(postId)}`, { method: 'DELETE', auth: false });
+    await apiRequest(`delete_post/${encodeURIComponent(postId)}`, { method: 'DELETE', auth: 'header' });
     invalidatePosts(userId, postId);
 }

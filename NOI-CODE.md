@@ -241,12 +241,12 @@ Trong VS Code: `Ctrl+Shift+F`, gõ `[NOI:TRONG`.
 | `CONG-04` | `shared/permissions/permissions.ts` | Quyền `regrade` cho nút "Chấm lại". |
 | `CHUNG-01` | `shared/theme/colors.ts` | File màu duy nhất (10 màu của nhóm). |
 | `CHUNG-02` | `shared/session/session.ts` | Nơi duy nhất giữ token và thông tin người dùng. |
-| `BE-01` | `features/admin/api.ts` | Khi backend có role/API Admin: đổi lời gọi ở đây và `isAdmin()`. |
-| `BE-02` | `shared/posts/api.ts` | Khi `delete_post` yêu cầu token: bỏ `auth: false`. |
+| `BE-01` | `features/admin/api.ts` | `/users*` gửi token qua header `Authorization: Bearer` (`auth: 'header'`). FE đã nối sẵn; cần backend bản có guard (đang chờ BE Lead xác nhận) — chưa chạy với backend thật. Khi backend có role Admin riêng: đổi lời gọi ở đây và `isAdmin()`. |
+| `BE-02` | `shared/posts/api.ts` | `delete_post` gửi token qua header (`auth: 'header'`); backend chỉ cho chủ bài hoặc admin (số điện thoại trong `ADMIN_PHONES` của backend) xóa. Cùng điều kiện như BE-01: chưa chạy với backend thật. |
 
 ## 6. API Dũng đã nối
 
-Mặc định `POST` JSON, `token` nằm **trong body** do `apiRequest` tự gắn (cột "Gửi" không ghi lại).
+Mặc định `POST` JSON, `token` nằm **trong body** do `apiRequest` tự gắn (cột "Gửi" không ghi lại). Riêng các dòng ghi "(token qua header)" gửi `Authorization: Bearer <token>` và **không** có `token` trong body (`auth: 'header'` trong `apiRequest`).
 
 | API | Gửi | Hàm (file trong `src/`) |
 |---|---|---|
@@ -266,7 +266,7 @@ Mặc định `POST` JSON, `token` nằm **trong body** do `apiRequest` tự g�
 | `set_request_course` | `course_id, user_id` | `requestCourse` (như trên) |
 | `set_approve_enrollment` | `user_id, is_accept` | `approveEnrollment` (như trên) |
 | `get_list_posts` | `index, count, user_id?` | `listPosts` (`shared/posts/api.ts`) |
-| `DELETE delete_post/:id` (không token) | | `deletePost` (như trên) |
+| `DELETE delete_post/:id` (token qua header) | | `deletePost` (như trên) |
 | `add_post` (multipart) | `described, device_master, course_id, left_video, right_video` | `createExercise` (`features/exercises/api.ts`) |
 | `edit_post` (multipart) | `id, described, left_video?, right_video?` | `updateExercise` (như trên) |
 | `like_post` | `id` | `likePost` (`features/interactions/api.ts`) |
@@ -276,8 +276,8 @@ Mặc định `POST` JSON, `token` nằm **trong body** do `apiRequest` tự g�
 | `search` | `keyword, category_id?, duration_min?, duration_max?, user_id?, index, count` | `search` (`features/search/api.ts`) |
 | `get_saved_search` | `index, count` | `getSavedSearches` (như trên) |
 | `del_saved_search` | `search_id, all` | `deleteSavedSearch`, `deleteAllSavedSearches` (như trên) |
-| `GET users` (không token) | | `listAccounts` (`features/admin/api.ts`) |
-| `PATCH users/:id` (không token) | `status` | `setAccountStatus` (như trên) |
+| `GET users` (token qua header) | | `listAccounts` (`features/admin/api.ts`) |
+| `PATCH users/:id` (token qua header) | `status` | `setAccountStatus` (như trên) |
 | `get_list_reports` | `index` (offset), `count` | `listReports` (như trên) |
 
 **Chưa nối, thuộc người khác:** `get_post`, `check_new_item` (Trọng) · chat, notification, push settings, `set_block`, `get_list_blocks` (Nhân) · `regrade_post`, `set_devtoken`, kết quả chấm AI, `videos/:id/stream`, realtime (Công).
@@ -347,7 +347,7 @@ Sửa giới thiệu / ảnh bìa và đổi mật khẩu không có trong docx 
 
 ## 9. Cảnh báo bảo mật backend (nên báo người giữ backend sớm)
 
-Phát hiện khi đọc source, chưa thử khai thác trên server nào:
+Phát hiện khi đọc source (bản backend `0ce6382`), chưa thử khai thác trên server nào:
 
 1. `GET /it4788/users` không cần đăng nhập, trả **mật khẩu (không mã hóa) và token** của mọi tài khoản.
 2. `POST /users`, `PATCH /users/:id`, `DELETE /users/:id` không cần đăng nhập.
@@ -356,7 +356,9 @@ Phát hiện khi đọc source, chưa thử khai thác trên server nào:
 5. `regrade_post` không kiểm tra role.
 6. `src/posts/media.service.ts` ghi cứng API secret Cloudinary trong repo public → nên đổi secret.
 
-Màn Quản trị đang dựa vào (1)–(3) vì không có route nào khác. FE bỏ `password`/`token` ngay khi nhận, nhưng dữ liệu vẫn đi qua mạng tới trình duyệt. **`VITE_ADMIN_PHONES` chỉ ẩn/hiện giao diện, không bảo vệ gì.**
+**Trạng thái phía FE (mục 1–3):** backend bản có guard sẽ bắt buộc đăng nhập cho các route này: `/users*` chỉ admin (số điện thoại nằm trong `ADMIN_PHONES` của backend; GV thường và HV nhận `1009`; thiếu/sai token `9998`; tài khoản khóa `9991`; response không còn `password`/`token`), `delete_post` chỉ chủ bài hoặc admin (người khác nhận `1009`). GV không phải admin vì đề cho tự đăng ký GV. FE đã nối sẵn: `listAccounts`, `setAccountStatus`, `deletePost` gửi `Authorization: Bearer <token>` (`auth: 'header'`), `PATCH users/:id` chỉ có body `{status}`; lỗi `1009` hiện thông báo "Bạn không có quyền…", `9998`/`9991` đưa về đăng nhập như các API khác. **Cần backend bản có guard (đang chờ BE Lead xác nhận) — chưa chạy với backend thật.** Chạy FE này với backend cũ (chưa guard) thì header bị bỏ qua và lỗ hổng (1)–(3) vẫn còn.
+
+Màn Quản trị dùng các route `/users*` vì không có route nào khác. FE vẫn bỏ `password`/`token` ngay khi nhận (phòng backend cũ). **`VITE_ADMIN_PHONES` chỉ ẩn/hiện giao diện**: chốt chặn thật là `ADMIN_PHONES` ở backend. Hai danh sách phải giống nhau; backend để trống thì không ai vào được màn Quản trị.
 
 ## 10. Chưa làm / giới hạn
 

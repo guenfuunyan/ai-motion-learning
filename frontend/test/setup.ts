@@ -17,6 +17,8 @@ export interface Call {
     path: string;
     method: string;
     body: Record<string, unknown> | undefined;
+    /** Header đã gửi, tên viết thường (authorization, content-type). */
+    headers: Record<string, string>;
 }
 
 /** Giả lập fetch; handler trả { code, data, message, status }. */
@@ -34,7 +36,8 @@ export function mockApi(
                     : typeof raw === 'string'
                       ? JSON.parse(raw)
                       : undefined;
-            const call = { path: url.split('/it4788/')[1], method: init.method ?? 'GET', body };
+            const headers = Object.fromEntries(new Headers(init.headers).entries());
+            const call = { path: url.split('/it4788/')[1], method: init.method ?? 'GET', body, headers };
             calls.push(call);
             const reply = handler(call);
             return new Response(

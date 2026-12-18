@@ -1,4 +1,6 @@
-// [NOI:BE-01] Backend chưa có API/role Admin riêng. Dùng các route đang có (xem NOI-CODE.md mục "Cảnh báo bảo mật").
+// [NOI:BE-01] Backend chưa có role Admin riêng: dùng các route `/users*` (chỉ GV; HV nhận 1009).
+// FE gửi token qua header `Authorization: Bearer`. FE đã nối sẵn; cần backend bản có guard
+// (đang chờ BE Lead xác nhận), chưa chạy với backend thật. Xem NOI-CODE.md mục 9.
 import { PAGE_SIZE } from '../../config';
 import { apiRequest, orIfNoData } from '../../shared/api/http';
 import type { AccountStatus, Page, Role } from '../../shared/api/types';
@@ -24,8 +26,8 @@ export interface AdminReport {
 }
 
 /**
- * GET /users trả cả password và token của mọi người. Chỉ lấy đúng các field cần hiển thị,
- * không giữ, không cache, không log phần còn lại.
+ * Backend bản mới không trả password/token trong GET /users, nhưng bản cũ có trả. Chỉ lấy đúng các
+ * field cần hiển thị, không giữ, không cache, không log phần còn lại.
  */
 export function toAdminAccount(raw: Record<string, unknown>): AdminAccount {
     return {
@@ -41,13 +43,13 @@ export function toAdminAccount(raw: Record<string, unknown>): AdminAccount {
 }
 
 export async function listAccounts(): Promise<AdminAccount[]> {
-    const data = await apiRequest<Record<string, unknown>[]>('users', { method: 'GET', auth: false });
+    const data = await apiRequest<Record<string, unknown>[]>('users', { method: 'GET', auth: 'header' });
     return data.map(toAdminAccount);
 }
 
 export async function setAccountStatus(userId: string, status: AccountStatus): Promise<void> {
-    // Không gửi token: DTO của route này không có field token và server từ chối field thừa.
-    await apiRequest(`users/${encodeURIComponent(userId)}`, { method: 'PATCH', auth: false, body: { status } });
+    // Token đi bằng header, KHÔNG vào body: DTO của route này không có field token, server từ chối field thừa (1004).
+    await apiRequest(`users/${encodeURIComponent(userId)}`, { method: 'PATCH', auth: 'header', body: { status } });
 }
 
 /** Riêng API này `index` là VỊ TRÍ bắt đầu (offset), không phải số trang. Chỉ GV gọi được. */

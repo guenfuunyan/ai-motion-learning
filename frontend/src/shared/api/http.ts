@@ -13,8 +13,11 @@ export interface RequestOptions {
     multipart?: boolean;
     /** Phần trăm dữ liệu đã gửi, chỉ áp dụng khi gửi FormData. */
     onUploadProgress?: (percent: number) => void;
-    /** Tự gắn token vào body. Mặc định true với POST. */
-    auth?: boolean;
+    /**
+     * true: gắn token vào body (mặc định với POST). false: không gửi token.
+     * 'header': gửi `Authorization: Bearer <token>`, không đặt token vào body (route GET/PATCH/DELETE hoặc DTO không nhận field `token`).
+     */
+    auth?: boolean | 'header';
     /** Dùng token khác token của session (lúc vừa xác minh, chưa có session). */
     token?: string;
     timeoutMs?: number;
@@ -29,7 +32,14 @@ function toFormData(fields: Record<string, unknown>) {
     return form;
 }
 
-function sendUpload(url: string, method: string, body: FormData, timeoutMs: number, onProgress: (percent: number) => void) {
+function sendUpload(
+    url: string,
+    method: string,
+    body: FormData,
+    timeoutMs: number,
+    onProgress: (percent: number) => void,
+    headers: Record<string, string> = {},
+) {
     return new Promise<{ status: number; text: string }>((resolve, reject) => {
         const request = new XMLHttpRequest();
         request.upload.onprogress = (event) => {
@@ -44,6 +54,7 @@ function sendUpload(url: string, method: string, body: FormData, timeoutMs: numb
 
         try {
             request.open(method, url);
+            for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
             request.timeout = timeoutMs;
             request.send(body);
         } catch {
@@ -67,7 +78,9 @@ async function sendRequest(url: string, init: RequestInit, timeoutMs: number) {
 
 export async function apiRequest<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
     const { method = 'POST', body, multipart = false, onUploadProgress, timeoutMs = multipart ? 180_000 : 15_000 } = options;
-    const auth = options.auth ?? method === 'POST';
+    const mode = options.auth ?? method === 'POST';
+    const auth = mode !== false;
+    const viaHeader = mode === 'header';
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new ApiError(Code.OFFLINE);
 
@@ -76,20 +89,23 @@ export async function apiRequest<T = unknown>(path: string, options: RequestOpti
     if (auth && !token) throw new ApiError(Code.TOKEN_INVALID);
 
     const fields = Object.fromEntries(
-        Object.entries({ ...(auth ? { token } : {}), ...body }).filter(([, v]) => v !== undefined && v !== null),
+        Object.entries({ ...(auth && !viaHeader ? { token } : {}), ...body }).filter(([, v]) => v !== undefined && v !== null),
     );
     const init: RequestInit = { method };
+    // Header chỉ nằm trong init của fetch/XHR: không log, không đưa vào lỗi hay cache key.
+    const headers: Record<string, string> = viaHeader ? { Authorization: `Bearer ${token}` } : {};
     if (method === 'POST' || method === 'PATCH') {
         if (multipart) init.body = toFormData(fields);
         else {
-            init.headers = { 'Content-Type': 'application/json' };
+            headers['Content-Type'] = 'application/json';
             init.body = JSON.stringify(fields);
         }
     }
+    if (Object.keys(headers).length > 0) init.headers = headers;
 
     const url = `${API_URL}/${path}`;
     const { status, text } = onUploadProgress && init.body instanceof FormData
-        ? await sendUpload(url, method, init.body, timeoutMs, onUploadProgress)
+        ? await sendUpload(url, method, init.body, timeoutMs, onUploadProgress, headers)
         : await sendRequest(url, init, timeoutMs);
 
     if (multipart && status === 413) throw new ApiError(Code.UPLOAD_TOO_LARGE);
