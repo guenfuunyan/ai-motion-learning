@@ -89,16 +89,18 @@ const mockScoreComment = {
 };
 
 const mockPrisma = {
+    $transaction: jest.fn(),
     user: { findFirst: jest.fn() },
     post: { findUnique: jest.fn() },
     block: { findFirst: jest.fn(), findMany: jest.fn() },
     comment: { create: jest.fn(), findMany: jest.fn() },
-    pushSetting: { findUnique: jest.fn(), create: jest.fn() },
+    pushSetting: { findUnique: jest.fn(), upsert: jest.fn() },
     notification: { create: jest.fn() },
 };
 
 const mockEventsGateway = {
     sendPushNotification: jest.fn(),
+    publishPostUpdate: jest.fn(),
 };
 
 describe('PostsService - setComment', () => {
@@ -124,6 +126,7 @@ describe('PostsService - setComment', () => {
 
         service = module.get<PostsService>(PostsService);
         jest.clearAllMocks();
+        mockPrisma.$transaction.mockImplementation((operation: (tx: typeof mockPrisma) => unknown) => operation(mockPrisma));
 
         // Default mock setups for pushSettings and notifications to prevent undefined errors
         mockPrisma.pushSetting.findUnique.mockResolvedValue({
@@ -131,7 +134,7 @@ describe('PostsService - setComment', () => {
             notificationOn: 1,
             likeComment: 1,
         });
-        mockPrisma.pushSetting.create.mockResolvedValue({
+        mockPrisma.pushSetting.upsert.mockResolvedValue({
             userId: 'owner-1',
             notificationOn: 1,
             likeComment: 1,
@@ -152,6 +155,67 @@ describe('PostsService - setComment', () => {
     /**
      * TC1: Bình luận thành công
      */
+    it('rejects a direct SystemBot identity before writing or emitting a comment', async () => {
+        mockPrisma.user.findFirst.mockResolvedValue({ ...mockActiveUser, id: SYSTEM_BOT_USER_ID });
+        await expect(service.setComment('fixture-token', 'post-1', 0, 20, 'fixture'))
+            .rejects.toMatchObject({ code: ResponseCode.TOKEN_INVALID });
+        expect(mockPrisma.comment.create).not.toHaveBeenCalled();
+        expect(mockEventsGateway.publishPostUpdate).not.toHaveBeenCalled();
+        expect(mockEventsGateway.sendPushNotification).not.toHaveBeenCalled();
+    });
+
+    it('rejects invalid pagination before storing an ordinary comment', async () => {
+        mockPrisma.user.findFirst.mockResolvedValue(mockActiveUser);
+        mockPrisma.post.findUnique.mockResolvedValue(mockPost);
+        await expect(service.setComment('valid-token', 'post-1', -1, 20, 'fixture'))
+            .rejects.toMatchObject({ code: ResponseCode.INVALID_PARAMETER_VALUE });
+        expect(mockPrisma.comment.create).not.toHaveBeenCalled();
+        expect(mockEventsGateway.publishPostUpdate).not.toHaveBeenCalled();
+    });
+
+    it('rolls back an ordinary comment when reading the response fails and emits nothing', async () => {
+        mockPrisma.user.findFirst.mockResolvedValue(mockActiveUser);
+        mockPrisma.post.findUnique.mockResolvedValue(mockPost);
+        mockPrisma.block.findFirst.mockResolvedValue(null);
+        const committed: unknown[] = [];
+        const create = jest.fn(async (args) => { staged.push(args); return mockMyComment; });
+        let staged: unknown[] = [];
+        mockPrisma.$transaction.mockImplementationOnce(async (operation) => {
+            staged = [...committed];
+            const result = await operation({
+                block: { findMany: jest.fn().mockResolvedValue([]) },
+                comment: { create, findMany: jest.fn().mockRejectedValue(new Error('response read failed')) },
+            });
+            committed.push(...staged);
+            return result;
+        });
+        await expect(service.setComment('valid-token', 'post-1', 0, 20, 'fixture')).rejects.toThrow('response read failed');
+        expect(create).toHaveBeenCalledTimes(1);
+        expect(committed).toHaveLength(0);
+        expect(mockPrisma.comment.create).not.toHaveBeenCalled();
+        expect(mockEventsGateway.publishPostUpdate).not.toHaveBeenCalled();
+        expect(mockEventsGateway.sendPushNotification).not.toHaveBeenCalled();
+    });
+
+    it('publishes only after the ordinary comment transaction commits', async () => {
+        mockPrisma.user.findFirst.mockResolvedValue(mockActiveUser);
+        mockPrisma.post.findUnique.mockResolvedValue(mockPost);
+        mockPrisma.block.findFirst.mockResolvedValue(null);
+        mockPrisma.block.findMany.mockResolvedValue([]);
+        mockPrisma.comment.create.mockResolvedValue(mockMyComment);
+        mockPrisma.comment.findMany.mockResolvedValue([mockMyComment]);
+        let committed = false;
+        mockPrisma.$transaction.mockImplementationOnce(async (operation) => {
+            const result = await operation(mockPrisma);
+            expect(mockEventsGateway.publishPostUpdate).not.toHaveBeenCalled();
+            committed = true;
+            return result;
+        });
+        mockEventsGateway.publishPostUpdate.mockImplementationOnce(() => { expect(committed).toBe(true); });
+        await service.setComment('valid-token', 'post-1', 0, 20, 'fixture');
+        expect(mockEventsGateway.publishPostUpdate).toHaveBeenCalledTimes(1);
+    });
+
     it('[TC1] Bình luận thành công', async () => {
         mockPrisma.user.findFirst.mockResolvedValue(mockActiveUser);
         mockPrisma.post.findUnique.mockResolvedValue(mockPost);
@@ -175,6 +239,7 @@ describe('PostsService - setComment', () => {
             poster: { id: 'user-1', name: 'TestUser' },
         });
         expect(result.is_blocked).toBe('0');
+        expect(mockEventsGateway.publishPostUpdate).toHaveBeenCalledWith('post-1', 'comment', 'user-1');
     });
 
     it('[TC1-score] Bình luận chấm điểm thành công', async () => {
@@ -214,6 +279,7 @@ describe('PostsService - setComment', () => {
                 avatar: 'system_avatar.jpg',
             },
         });
+        expect(mockEventsGateway.publishPostUpdate).not.toHaveBeenCalled();
     });
 
     /**
@@ -393,7 +459,7 @@ describe('PostsService - setComment', () => {
     /**
      * TC11: Chủ bài viết chặn người dùng
      */
-    it('[TC11] Chủ bài viết block user giữa chừng → is_blocked="1"', async () => {
+    it('[TC11] Chủ bài viết chặn người dùng trước khi gửi bình luận', async () => {
         mockPrisma.user.findFirst.mockResolvedValue(mockActiveUser);
         mockPrisma.post.findUnique.mockResolvedValue(mockPost);
         mockPrisma.block.findFirst.mockResolvedValue({
@@ -404,9 +470,10 @@ describe('PostsService - setComment', () => {
         mockPrisma.block.findMany.mockResolvedValue([]);
         mockPrisma.comment.findMany.mockResolvedValue([mockMyComment]);
 
-        const result = await service.setComment('valid-token', 'post-1', 0, 20, 'Bình luận');
-
-        expect(result.is_blocked).toBe('1');
+        await expect(service.setComment('valid-token', 'post-1', 0, 20, 'Bình luận'))
+            .rejects.toMatchObject({ code: ResponseCode.NOT_ACCESS });
+        expect(mockPrisma.comment.create).not.toHaveBeenCalled();
+        expect(mockEventsGateway.publishPostUpdate).not.toHaveBeenCalled();
     });
 
     /**

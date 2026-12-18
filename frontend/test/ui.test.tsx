@@ -27,7 +27,7 @@ const at = (path: string) =>
 describe('LikeButton', () => {
     it('đổi ngay, bấm liên tiếp chỉ gửi một lần', async () => {
         const calls = mockApi(() => ({ data: { like: '6', is_liked: '1' } }));
-        render(<LikeButton postId="p" initialLiked={false} initialCount={5} />);
+        render(<LikeButton postId="p" liked={false} count={5} onRefresh={async () => undefined} />);
         const button = screen.getByRole('button');
         fireEvent.click(button);
         fireEvent.click(button);
@@ -39,7 +39,7 @@ describe('LikeButton', () => {
 
     it('rollback khi API lỗi', async () => {
         mockApi(() => ({ code: '1010' }));
-        render(<LikeButton postId="p" initialLiked={false} initialCount={5} />);
+        render(<LikeButton postId="p" liked={false} count={5} onRefresh={async () => undefined} />);
         fireEvent.click(screen.getByRole('button'));
         await screen.findByRole('alert');
         expect(screen.getByRole('button').textContent).toContain('5');

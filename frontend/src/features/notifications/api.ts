@@ -80,14 +80,23 @@ function normalizeNotification(raw: unknown): NotificationItem {
     };
 }
 
-export async function listNotifications(page: number, group = '0'): Promise<Page<NotificationItem>> {
+export interface NotificationPage extends Page<NotificationItem> {
+    badge?: number;
+}
+
+function readBadge(value: unknown): number | undefined {
+    const badge = value === undefined || value === null ? NaN : Number(value);
+    return Number.isSafeInteger(badge) && badge >= 0 ? badge : undefined;
+}
+
+export async function listNotifications(page: number, group = '0', count = PAGE_SIZE): Promise<NotificationPage> {
     // BE2-017: Không truyền userId khi lấy thông báo cá nhân.
     // Backend tự xác định người dùng thông qua token.
     const data = await orIfNoData(
         apiRequest<unknown>('get_notification', {
             body: {
-                index: String(page),
-                count: String(PAGE_SIZE),
+                index: String(page * count),
+                count: String(count),
                 group,
             },
         }),
@@ -104,11 +113,12 @@ export async function listNotifications(page: number, group = '0'): Promise<Page
             : [];
 
     const items = rawList.map(normalizeNotification).filter((n) => n.id);
-    return { items, hasMore: rawList.length >= PAGE_SIZE };
+    return { items, hasMore: rawList.length >= count, badge: readBadge(obj.badge) };
 }
 
-export async function markNotificationRead(notificationId: string): Promise<void> {
-    await apiRequest('set_read_notification', { body: { notificationId } });
+export async function markNotificationRead(notificationId: string): Promise<number | undefined> {
+    const result = await apiRequest<unknown>('set_read_notification', { body: { notificationId } });
+    return readBadge(asRecord(result).badge);
 }
 
 export function notificationLink(item: NotificationItem): string {

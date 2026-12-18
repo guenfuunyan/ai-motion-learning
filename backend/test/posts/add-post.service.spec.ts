@@ -54,11 +54,16 @@ describe('PostsService - addPost', () => {
         comment: {
             create: jest.fn().mockResolvedValue({ id: 'comment-id' }),
         },
+        block: { findFirst: jest.fn() },
+        enrollment: { findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
+        pushSetting: { upsert: jest.fn() },
+        notification: { create: jest.fn() },
     };
 
     const mockEventsGateway = {
         emitNotification: jest.fn(),
         sendToUser: jest.fn(),
+        sendPushNotification: jest.fn(),
     };
 
     const mockMediaService = {
@@ -100,6 +105,9 @@ describe('PostsService - addPost', () => {
 
         service = module.get<PostsService>(PostsService);
         jest.clearAllMocks();
+        mockPrisma.block.findFirst.mockResolvedValue(null);
+        mockPrisma.enrollment.findUnique.mockResolvedValue({ studentId: 'student-id', teacherId: 'teacher-id' });
+        mockPrisma.enrollment.findMany.mockResolvedValue([]);
     });
 
     it('[TC1] Giáo viên đăng bài thành công', async () => {
@@ -134,6 +142,18 @@ describe('PostsService - addPost', () => {
         );
 
         expect(result.id).toBe('new-post-id');
+    });
+
+    it.each(['outside-course', 'blocked', 'locked-reference'])('denies %s before media upload or writes', async (condition) => {
+        mockPrisma.user.findFirst.mockResolvedValue(mockStudent);
+        mockPrisma.post.findUnique.mockResolvedValue({ ...mockExercisePost, isLocked: condition === 'locked-reference' });
+        if (condition === 'outside-course') mockPrisma.enrollment.findUnique.mockResolvedValue(null);
+        if (condition === 'blocked') mockPrisma.block.findFirst.mockResolvedValue({});
+        await expect(service.addPost('student-token', mockFile, undefined, 'fixture', undefined, 'teacher-id', 'exercise-id'))
+            .rejects.toMatchObject({ code: ResponseCode.NOT_ACCESS });
+        expect(mockMediaService.uploadFile).not.toHaveBeenCalled();
+        expect(mockPrisma.post.create).not.toHaveBeenCalled();
+        expect(mockEventsGateway.sendToUser).not.toHaveBeenCalled();
     });
 
     it('[HV-TC2] Học viên thiếu exercise_id/course_id trả về MISSING_PARAMETER', async () => {
@@ -265,6 +285,33 @@ describe('PostsService - addPost', () => {
         await expect(
             service.addPost('teacher-token', mockFile, mockFile, 'content', 'slave-1'),
         ).rejects.toThrow('DB failure');
+        expect(mockPrisma.notification.create).not.toHaveBeenCalled();
+        expect(mockEventsGateway.sendPushNotification).not.toHaveBeenCalled();
+        expect(mockEventsGateway.sendToUser).not.toHaveBeenCalled();
+    });
+
+    it('waits for new-post notification writes and emits only committed notifications', async () => {
+        mockPrisma.user.findFirst.mockResolvedValue(mockTeacher);
+        mockPrisma.post.create.mockResolvedValue(mockCreatedPost);
+        mockPrisma.enrollment.findMany.mockResolvedValue(['student-a', 'student-b'].map((id) => ({
+            student: { id, pushSetting: { notificationOn: 1, video: 1 } },
+        })));
+        let resolveNotification!: (value: unknown) => void;
+        let started!: () => void;
+        const start = new Promise<void>((resolve) => { started = resolve; });
+        mockPrisma.notification.create.mockImplementationOnce(() => {
+            started();
+            return new Promise((resolve) => { resolveNotification = resolve; });
+        }).mockRejectedValueOnce(new Error('notification write failure'));
+        let returned = false;
+        const request = service.addPost('teacher-token', mockFile).then((response) => { returned = true; return response; });
+        await start;
+        expect(returned).toBe(false);
+        expect(mockEventsGateway.sendPushNotification).not.toHaveBeenCalled();
+        resolveNotification({ id: 'notification-a', type: 'new_post', objectId: mockCreatedPost.id, title: 'fixture', createdAt: new Date(), avatar: null, groupType: 1 });
+        await expect(request).resolves.toEqual({ id: mockCreatedPost.id });
+        expect(mockEventsGateway.sendPushNotification).toHaveBeenCalledTimes(1);
+        expect(mockEventsGateway.sendPushNotification).toHaveBeenCalledWith('student-a', expect.objectContaining({ notificationId: 'notification-a' }));
     });
 
     it('Cho phép đăng bài chỉ có video trái', async () => {

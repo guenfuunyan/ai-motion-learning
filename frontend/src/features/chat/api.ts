@@ -74,7 +74,7 @@ function normalizeConversation(raw: unknown): ConversationSummary {
         lastMessage,
         lastSenderId: String(last.senderId ?? last.sender_id ?? asRecord(last.sender).id ?? ''),
         updatedAt: toIsoDate(String(last.created ?? last.createdAt ?? item.updatedAt ?? item.created ?? '')),
-        unreadCount: Number.isFinite(unreadNum) && unreadNum > 0 ? unreadNum : unreadFlag ? 1 : 0,
+        unreadCount: rawUnread != null && Number.isFinite(unreadNum) && unreadNum >= 0 ? unreadNum : unreadFlag ? 1 : 0,
         isBlocked: item.isBlocked === '1' || item.is_blocked === '1' || item.isBlocked === true,
     };
 }
@@ -100,26 +100,28 @@ function extractArray(data: unknown, keys: string[]): unknown[] {
     return [];
 }
 
-export async function listConversations(page: number): Promise<Page<ConversationSummary>> {
+export async function listConversations(page: number, count = PAGE_SIZE): Promise<Page<ConversationSummary>> {
     const data = await orIfNoData(
         apiRequest<unknown>('get_list_conversation', {
-            body: { index: String(page), count: String(PAGE_SIZE) },
+            body: { index: String(page * count), count: String(count) },
         }),
         [],
     );
     const rawList = extractArray(data, ['data', 'conversations', 'list']);
-    const items = rawList.map(normalizeConversation).filter((c) => c.id || c.partnerId);
-    return { items, hasMore: rawList.length >= PAGE_SIZE };
+    const items = rawList.map(normalizeConversation).filter((c) => c.id || c.partnerId)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return { items, hasMore: rawList.length >= count };
 }
 
-export async function getConversation(target: ChatTarget, page: number): Promise<ConversationPage> {
+export async function getConversation(target: ChatTarget, page: number, count = PAGE_SIZE): Promise<ConversationPage> {
     const data = await orIfNoData(
         apiRequest<unknown>('get_conversation', {
-            body: { ...targetPayload(target), index: String(page), count: String(PAGE_SIZE) },
+            body: { ...targetPayload(target), index: String(page * count), count: String(count), latest: '1' },
         }),
         { conversation: [] },
     );
     const obj = asRecord(data);
+    const conversation = asRecord(obj.conversation);
     const rawMessages = extractArray(data, ['conversation', 'messages', 'data']);
     const items = rawMessages.map(normalizeMessage).filter((m) => m.id || m.text);
     items.sort((a, b) => {
@@ -128,9 +130,9 @@ export async function getConversation(target: ChatTarget, page: number): Promise
     });
     return {
         items,
-        hasMore: rawMessages.length >= PAGE_SIZE,
-        isBlocked: obj.is_blocked === '1' || obj.isBlocked === '1' || obj.isBlocked === true,
-        conversationId: String(obj.conversationId ?? obj.id ?? target.conversationId ?? ''),
+        hasMore: rawMessages.length >= count,
+        isBlocked: obj.is_blocked === '1' || obj.isBlocked === '1' || obj.isBlocked === true || conversation.isBlocked === '1',
+        conversationId: String(obj.conversationId ?? obj.id ?? conversation.id ?? target.conversationId ?? ''),
     };
 }
 

@@ -65,7 +65,7 @@ describe('hợp đồng API của Nhân', () => {
         await listBlocks(1);
 
         expect(calls[0]).toMatchObject({ path: 'get_list_conversation', body: { token: hv.token, index: '0', count: '20' } });
-        expect(calls[1]).toMatchObject({ path: 'get_conversation', body: { token: hv.token, partnerId: 'gv-1', index: '1', count: '20' } });
+        expect(calls[1]).toMatchObject({ path: 'get_conversation', body: { token: hv.token, partnerId: 'gv-1', index: '20', count: '20', latest: '1' } });
         expect(calls[2]).toMatchObject({ path: 'set_send_message', body: { token: hv.token, partnerId: 'gv-1', message: 'Chào thầy' } });
         expect(calls[3]).toMatchObject({ path: 'set_read_message', body: { token: hv.token, partnerId: 'gv-1' } });
         expect(calls[4]).toMatchObject({ path: 'delete_message', body: { token: hv.token, messageId: 'm1' } });
@@ -174,15 +174,17 @@ describe('validation và UI dùng chung của Nhân', () => {
 
 describe('luồng Chat 1-1 và Chặn/Bỏ chặn', () => {
     it('mở chat, đánh dấu đã đọc, validate rỗng, gửi tin và tải tin cũ', async () => {
+        let read = false;
         const calls = mockApi((c) => {
+            if (c.path === 'set_read_message') { read = true; return { data: {} }; }
             if (c.path === 'get_list_conversation') {
                 return {
                     data: [
                         {
                             id: 'c1',
                             partner: { id: gv.userId, username: gv.username, avatar: '' },
-                            lastMessage: { message: 'Chào em', created: '2026-12-01T10:00:00.000Z', unread: '1' },
-                            numNewMessage: 1,
+                            lastMessage: { message: 'Chào em', created: '2026-12-01T10:00:00.000Z', unread: read ? '0' : '1' },
+                            numNewMessage: read ? 0 : 1,
                         },
                     ],
                 };
@@ -317,19 +319,24 @@ describe('luồng Chat 1-1 và Chặn/Bỏ chặn', () => {
 
 describe('luồng Thông báo và Cài đặt', () => {
     it('hiển thị thông báo, chuyển nhóm và đánh dấu đã đọc', async () => {
+        let read = false;
         const calls = mockApi((c) => {
+            if (c.path === 'set_read_notification') {
+                read = true;
+                return { data: { badge: '0' } };
+            }
             if (c.path === 'get_notification') {
                 return {
-                    data: [
+                    data: { badge: read ? '0' : '1', data: [
                         {
                             id: 'n1',
                             type: 'comment',
                             message: 'Giảng viên đã nhận xét bài tập của bạn',
-                            read: '0',
+                            read: read ? '1' : '0',
                             objectId: 'post-1',
                             created: '2026-12-01T10:00:00.000Z',
                         },
-                    ],
+                    ] },
                 };
             }
             return { data: {} };
@@ -338,10 +345,12 @@ describe('luồng Thông báo và Cài đặt', () => {
         open('/notifications');
         expect(await screen.findByText('Giảng viên đã nhận xét bài tập của bạn')).toBeTruthy();
         expect(readCache(`notifications:${hv.userId}:0`)).toHaveLength(1);
+        expect(screen.getByText('Chưa đọc: 1')).toBeTruthy();
 
         fireEvent.click(screen.getByRole('button', { name: 'Đã đọc' }));
         await waitFor(() => expect(calls.some((c) => c.path === 'set_read_notification' && c.body?.notificationId === 'n1')).toBe(true));
         expect(screen.queryByRole('button', { name: 'Đã đọc' })).toBeNull();
+        expect(screen.getByText('Chưa đọc: 0')).toBeTruthy();
 
         fireEvent.click(screen.getByRole('tab', { name: 'Khóa học và hệ thống' }));
         await waitFor(() => expect(calls.some((c) => c.path === 'get_notification' && c.body?.group === '1')).toBe(true));

@@ -307,13 +307,17 @@ describe('báo cáo, kết quả và dữ liệu đã lưu', () => {
     it('lưu bình luận mới, lọc điểm SystemBot và xóa khi chặn', async () => {
         const comment = { id: 'c1', comment: 'Cảm ơn thầy', poster: { id: hv.userId, name: 'An', avatar: '' } };
         let online = true;
+        let savedComment = false;
         mockApi((call) => {
             if (call.path === 'get_post') return { data: submission };
             if (call.path === 'get_comment') {
                 if (!online) throw new TypeError('offline');
-                return { data: { data: [grade] } };
+                return { data: { data: savedComment ? [comment, grade] : [grade] } };
             }
-            if (call.path === 'set_comment') return { data: { data: [comment, grade] } };
+            if (call.path === 'set_comment') {
+                savedComment = true;
+                return { data: { data: [comment, grade] } };
+            }
             if (call.path === 'set_block') return {};
             return { code: '9994' };
         });

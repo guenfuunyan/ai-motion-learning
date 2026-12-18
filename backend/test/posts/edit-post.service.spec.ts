@@ -4,13 +4,14 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { PostsService } from '../../src/posts/posts.service.ts';
 import { PrismaService } from '../../src/prisma/prisma.service.ts';
 import { ResponseCode } from '../../src/enums/response-code.enum.ts';
-import { User, Post } from '@prisma/client';
+import { User, Post, Prisma } from '@prisma/client';
 import { ApiException } from '../../src/common/exceptions/api.exception.ts';
 import { MediaService } from '../../src/posts/media.service';
 
 describe('PostsService - editPost', () => {
     let service: PostsService;
     let prisma: PrismaService;
+    let searchService: SearchService;
 
     beforeEach(async () => {
         const module: TestingModule = await Test.createTestingModule({
@@ -57,6 +58,7 @@ describe('PostsService - editPost', () => {
 
         service = module.get<PostsService>(PostsService);
         prisma = module.get<PrismaService>(PrismaService);
+        searchService = module.get<SearchService>(SearchService);
     });
 
     const mockToken = 'valid_token';
@@ -89,6 +91,24 @@ describe('PostsService - editPost', () => {
 
         const result = await service.editPost(mockToken, mockPostId, 'New content');
         expect(result.id).toBe(mockPostId);
+        expect(searchService.indexPost).toHaveBeenCalledWith({ id: mockPostId });
+    });
+
+    it('rejects a stale concurrent edit and never indexes a failed write', async () => {
+        jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(mockUser as User);
+        jest.spyOn(prisma.post, 'findUnique').mockResolvedValue(mockPost as Post);
+        jest.spyOn(prisma.post, 'count').mockResolvedValue(0);
+        jest.spyOn(prisma.post, 'update').mockRejectedValue(new Prisma.PrismaClientKnownRequestError('stale fixture', { code: 'P2025', clientVersion: 'test' }));
+        await expect(service.editPost(mockToken, mockPostId, 'fixture')).rejects.toMatchObject({ code: ResponseCode.ACTION_DONE_PREVIOUSLY });
+        expect(prisma.post.update).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ content: mockPost.content, media: { equals: mockPost.media }, isLocked: false, ownerId: mockUser.id }) }));
+        expect(searchService.indexPost).not.toHaveBeenCalled();
+    });
+
+    it('rejects edits to a locked post before writing', async () => {
+        jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(mockUser as User);
+        jest.spyOn(prisma.post, 'findUnique').mockResolvedValue({ ...mockPost, isLocked: true } as Post);
+        await expect(service.editPost(mockToken, mockPostId, 'fixture')).rejects.toMatchObject({ code: ResponseCode.NOT_ACCESS });
+        expect(prisma.post.update).not.toHaveBeenCalled();
     });
 
     it('[TC2] should throw ApiException (TOKEN_INVALID) when token is wrong', async () => {
