@@ -53,8 +53,6 @@ export class UsersService implements IUserQuery, IUserCommand {
                 online: true,
                 createdAt: true,
                 updatedAt: true,
-                password: true,
-                token: true,
             },
         }) as unknown as Promise<User[]>;
     }

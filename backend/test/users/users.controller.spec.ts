@@ -8,6 +8,7 @@ import { MediaService } from '../../src/posts/media.service.ts';
 import { CreateUserDto, GetUserInfoDto } from '../../src/users/users.dto.ts';
 import { UserRole, UserStatus } from '../../src/enums/users.enum.ts';
 import { TokenGuard } from '../../src/common/guards/token.guard.ts';
+import { AdminGuard } from '../../src/common/guards/admin.guard.ts';
 import { User } from '@prisma/client';
 
 describe('UsersController', () => {
@@ -37,7 +38,13 @@ describe('UsersController', () => {
                     },
                 },
             ],
-        }).compile();
+        })
+            // Quyền truy cập /users được test riêng trong users.access-control.spec.ts.
+            .overrideGuard(TokenGuard)
+            .useValue({ canActivate: () => true })
+            .overrideGuard(AdminGuard)
+            .useValue({ canActivate: () => true })
+            .compile();
 
         controller = module.get<UsersController>(UsersController);
         service = module.get<UsersService>(UsersService);

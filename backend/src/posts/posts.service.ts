@@ -5,6 +5,7 @@ import { ResponseCode } from '../enums/response-code.enum';
 import { IPostQuery, IPostCommand, PostResponse } from './posts.interfaces.ts';
 import { ApiException } from '../common/exceptions/api.exception.ts';
 import { ConfigService } from '@nestjs/config';
+import { isAdminPhone } from '../common/guards/admin.guard.ts';
 
 import { MediaService } from './media.service';
 import { EventsGateway, type PostUpdateType } from '../events/events.gateway.ts';
@@ -503,10 +504,35 @@ export class PostsService implements IPostQuery, IPostCommand {
         };
     }
 
-    async deletePost(postId: string) {
-        await this.prisma.post.delete({
-            where: { id: postId },
-        });
+    async deletePost(postId: string, requester: Pick<User, 'id' | 'phonenumber'>) {
+        const notFound = () => new ApiException(ResponseCode.POST_NOT_FOUND, 'Post not found');
+        const isPrismaError = (error: unknown, code: string) =>
+            error instanceof Prisma.PrismaClientKnownRequestError && error.code === code;
+
+        let post: Post | null;
+        try {
+            post = await this.prisma.post.findUnique({ where: { id: postId } });
+        } catch (error) {
+            // P2023: id không phải UUID hợp lệ -> coi như không tồn tại thay vì lỗi DB.
+            throw isPrismaError(error, 'P2023') ? notFound() : error;
+        }
+        if (!post) {
+            throw notFound();
+        }
+
+        // Chỉ chủ bài hoặc admin (ADMIN_PHONES) được xóa; GV không phải admin.
+        const adminPhones =
+            this.configService?.get<string>('ADMIN_PHONES') ?? process.env.ADMIN_PHONES;
+        if (post.ownerId !== requester.id && !isAdminPhone(requester.phonenumber, adminPhones)) {
+            throw new ApiException(ResponseCode.NOT_ACCESS, 'Not access');
+        }
+
+        try {
+            await this.prisma.post.delete({ where: { id: postId } });
+        } catch (error) {
+            // P2025: bài vừa bị request khác xóa giữa lúc kiểm tra và xóa.
+            throw isPrismaError(error, 'P2025') ? notFound() : error;
+        }
         await this.searchService.removePost(postId);
         return { message: 'Post deleted successfully' };
     }

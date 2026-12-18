@@ -1,4 +1,5 @@
 import 'multer';
+import type { User } from '@prisma/client';
 export interface Author {
     id: string;
     name: string;
@@ -74,7 +75,7 @@ export interface IPostCommand {
         left_video?: Express.Multer.File,
         right_video?: Express.Multer.File,
     ): Promise<any>;
-    deletePost(postId: string): Promise<any>;
+    deletePost(postId: string, requester: Pick<User, 'id' | 'phonenumber'>): Promise<any>;
 
     reportPost(token: string, postId: string, subject: string, details: string): Promise<any>;
     likePost(token: string, postId: string): Promise<any>;

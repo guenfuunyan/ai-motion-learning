@@ -169,6 +169,11 @@ export class MediaService {
     }
 
     async getVideoResponse(videoId: string, range?: string): Promise<Response> {
+        // videoId đến từ URL công khai: chặn `..`, `/`, `?`, `#` để không đổi được đường dẫn
+        // request (kèm API key) gửi tới media server.
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(videoId)) {
+            throw new Error('Invalid video id');
+        }
         const headers: Record<string, string> = {
             'X-WHAM-Subject': this.subject,
             'X-WHAM-Api-Key': this.apiKey,

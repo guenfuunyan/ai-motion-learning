@@ -9,15 +9,33 @@ interface CustomRequest extends Request {
     user?: User;
 }
 
+function extractToken(request: CustomRequest): string | undefined {
+    const bodyToken: unknown = request.body?.token;
+    if (typeof bodyToken === 'string' && bodyToken.trim().length > 0) {
+        return bodyToken;
+    }
+
+    // Request không có body (GET/DELETE) hoặc DTO không cho phép field `token`:
+    // chấp nhận `Authorization: Bearer <token>`.
+    const authorization: unknown = request.headers?.authorization;
+    if (typeof authorization === 'string') {
+        const match = /^Bearer\s+(\S+)\s*$/i.exec(authorization.trim());
+        if (match) {
+            return match[1];
+        }
+    }
+    return undefined;
+}
+
 @Injectable()
 export class TokenGuard implements CanActivate {
     constructor(private readonly prisma: PrismaService) {}
 
     async canActivate(context: ExecutionContext): Promise<boolean> {
         const request = context.switchToHttp().getRequest<CustomRequest>();
-        const token = request.body?.token;
+        const token = extractToken(request);
 
-        if (!token || typeof token !== 'string' || token.trim().length < 1) {
+        if (!token) {
             throw new UnauthorizedException({
                 code: '9998',
                 message: 'Token is invalid',
