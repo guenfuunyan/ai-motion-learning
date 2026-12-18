@@ -1,24 +1,18 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import 'multer';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import * as path from 'path';
 import * as fs from 'fs';
 import { v2 as cloudinary } from 'cloudinary';
-import * as ffmpeg from 'fluent-ffmpeg';
 import ffmpegPath from 'ffmpeg-static';
 
-const ffmpegFn = typeof ffmpeg === 'function' ? ffmpeg : (ffmpeg as any).default;
-
-if (ffmpegPath) {
-    if (typeof ffmpeg.setFfmpegPath === 'function') {
-        ffmpeg.setFfmpegPath(ffmpegPath);
-    } else if (ffmpegFn && typeof ffmpegFn.setFfmpegPath === 'function') {
-        ffmpegFn.setFfmpegPath(ffmpegPath);
-    }
-}
+const execFileAsync = promisify(execFile);
 
 @Injectable()
 export class MediaService {
+    private readonly logger = new Logger(MediaService.name);
     private readonly baseUrl: string;
     private readonly apiKey: string;
     private readonly subject: string;
@@ -28,15 +22,14 @@ export class MediaService {
 
     constructor(private configService: ConfigService) {
         this.baseUrl = this.configService.get<string>('MEDIA_BASE_URL') || 'http://localhost:8000';
-        this.apiKey = this.configService.get<string>('MEDIA_API_KEY') || 'default_key';
+        this.apiKey = this.configService.get<string>('MEDIA_API_KEY') ?? '';
         this.subject = this.configService.get<string>('MEDIA_API_SUBJECT') || 'default_subject';
         this.serverUrl = this.configService.get<string>('SERVER_URL') || 'http://localhost:3000';
 
-        const cloudName = this.configService.get<string>('CLOUDINARY_CLOUD_NAME') || '***REMOVED***';
-        const cApiKey = this.configService.get<string>('CLOUDINARY_API_KEY') || '***REMOVED***';
+        const cloudName = this.configService.get<string>('CLOUDINARY_CLOUD_NAME') ?? '';
+        const cApiKey = this.configService.get<string>('CLOUDINARY_API_KEY') ?? '';
         const cApiSecret =
-            this.configService.get<string>('CLOUDINARY_API_SECRET') ||
-            '***REMOVED***';
+            this.configService.get<string>('CLOUDINARY_API_SECRET') ?? '';
         this.useCloudinary = this.configService.get<string>('USE_CLOUDINARY') === 'true';
 
         if (this.useCloudinary && cloudName && cApiKey && cApiSecret) {
@@ -119,6 +112,9 @@ export class MediaService {
 
         const data = (await response.json()) as { video_id?: string; id?: string };
         const videoId = data.video_id || data.id;
+        if (typeof videoId !== 'string' || !videoId.trim()) {
+            throw new Error('Media server upload did not return a video ID');
+        }
 
         // Return the stream URL pointing to our proxy
         return `${this.serverUrl}/${this.it4788Prefix}/videos/${videoId}/stream`;
@@ -164,6 +160,9 @@ export class MediaService {
 
         const data = (await response.json()) as { video_id?: string; id?: string };
         const videoId = data.video_id || data.id;
+        if (typeof videoId !== 'string' || !videoId.trim()) {
+            throw new Error('Media server image upload did not return a video ID');
+        }
 
         // Trả về URL kèm ?is_thumb=true để proxy set Content-Type: image/jpeg
         return `${this.serverUrl}/${this.it4788Prefix}/videos/${videoId}/stream?is_thumb=true`;
@@ -224,19 +223,20 @@ export class MediaService {
         videoFilePath: string,
         thumbnailFilePath: string,
     ): Promise<void> {
-        return new Promise<void>((resolve, reject) => {
-            ffmpegFn(videoFilePath)
-                .screenshots({
-                    timestamps: [1], // Giây thứ 1
-                    filename: path.basename(thumbnailFilePath),
-                    folder: path.dirname(thumbnailFilePath),
-                    size: '640x?', // Scale giữ tỷ lệ
-                })
-                .on('end', () => resolve())
-                .on('error', (err: any) =>
-                    reject(err instanceof Error ? err : new Error(String(err))),
-                );
-        });
+        const executable = this.configService.get<string>('FFMPEG_BIN') || ffmpegPath;
+        if (!executable) {
+            throw new Error('FFmpeg binary is unavailable for this platform');
+        }
+
+        await execFileAsync(
+            executable,
+            [
+                '-nostdin', '-hide_banner', '-loglevel', 'error',
+                '-ss', '1', '-i', videoFilePath, '-map', '0:v:0',
+                '-frames:v', '1', '-vf', 'scale=640:-1', '-update', '1', thumbnailFilePath,
+            ],
+            { timeout: 30_000, windowsHide: true },
+        );
     }
 
     async generateAndUploadThumbnail(
@@ -251,26 +251,26 @@ export class MediaService {
         }
 
         const tempDir = path.join(process.cwd(), 'temp_media');
-        const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-        const tempVideoPath = path.join(tempDir, `temp-video-${uniqueSuffix}.mp4`);
-        const tempThumbPath = path.join(tempDir, `temp-thumb-${uniqueSuffix}.jpg`);
+        let workDir: string | undefined;
+        let stage = 'prepare';
 
         try {
-            // 1. Tạo thư mục tạm nếu chưa có
-            if (!fs.existsSync(tempDir)) {
-                fs.mkdirSync(tempDir, { recursive: true });
-            }
-
-            // 2. Ghi video buffer ra file tạm
+            await fs.promises.mkdir(tempDir, { recursive: true });
+            workDir = await fs.promises.mkdtemp(path.join(tempDir, 'thumbnail-'));
+            const tempVideoPath = path.join(workDir, 'input.mp4');
+            const tempThumbPath = path.join(workDir, 'thumbnail.jpg');
             await fs.promises.writeFile(tempVideoPath, videoFile.buffer);
 
-            // 3. Trích xuất frame hình bằng FFmpeg
+            stage = 'encode';
             await this.extractThumbnailFromVideo(tempVideoPath, tempThumbPath);
 
-            // 4. Đọc file thumbnail vừa tạo vào Buffer
+            stage = 'read';
             const thumbBuffer = await fs.promises.readFile(tempThumbPath);
+            if (thumbBuffer.length === 0) {
+                throw new Error('FFmpeg produced an empty thumbnail');
+            }
 
-            // 5. Dựng đối tượng file giả lập để upload lên storage
+            // Media Server accepts the thumbnail through its video storage endpoint.
             const mockThumbFile: Express.Multer.File = {
                 fieldname: 'file',
                 originalname: 'thumbnail.mp4',
@@ -284,24 +284,29 @@ export class MediaService {
                 stream: null as any,
             };
 
-            // 6. Upload ảnh thumbnail thông qua hàm upload của service
+            stage = 'upload';
             const uploadedThumbUrl = await this.uploadFile(mockThumbFile);
             return `${uploadedThumbUrl}?is_thumb=true`;
-        } catch (err) {
-            console.error('Lỗi tự động tạo thumbnail:', err);
-            return videoUrl || ''; // Trả về link video làm fallback nếu lỗi
+        } catch (error) {
+            this.logThumbnailFailure(stage, error);
+            return videoUrl || '';
         } finally {
-            // 7. Đảm bảo dọn dẹp sạch sẽ các file tạm trên ổ đĩa
-            try {
-                if (fs.existsSync(tempVideoPath)) {
-                    await fs.promises.unlink(tempVideoPath);
+            if (workDir) {
+                try {
+                    await fs.promises.rm(workDir, { recursive: true, force: true });
+                } catch (error) {
+                    this.logThumbnailFailure('cleanup', error);
                 }
-                if (fs.existsSync(tempThumbPath)) {
-                    await fs.promises.unlink(tempThumbPath);
-                }
-            } catch (cleanupErr) {
-                console.error('Không thể dọn dẹp file tạm:', cleanupErr);
             }
         }
+    }
+
+    private logThumbnailFailure(stage: string, error: unknown): void {
+        // execFile errors can contain filenames and stderr. HTTP errors can contain response bodies.
+        const failure = error as { code?: unknown; killed?: boolean } | undefined;
+        const code = failure?.code;
+        const safeCode = typeof code === 'number' ||
+            (typeof code === 'string' && /^E[A-Z0-9_]{1,20}$/.test(code)) ? code : 'unknown';
+        this.logger.warn(`Thumbnail failed: stage=${stage} code=${safeCode} killed=${failure?.killed === true}`);
     }
 }

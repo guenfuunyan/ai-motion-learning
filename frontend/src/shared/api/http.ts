@@ -3,7 +3,7 @@
 // LƯU Ý backend: ValidationPipe bật forbidNonWhitelisted -> gửi THỪA bất kỳ field nào là lỗi 1004.
 // Lỗi có thể đi kèm HTTP 200/400/401/500, nên luôn đọc `code` trong body.
 import { API_URL } from '../../config';
-import { clearSession, getSession } from '../session/session';
+import { clearSession, getSession, getSessionRevision } from '../session/session';
 import { ApiError, Code } from './errors';
 
 export interface RequestOptions {
@@ -72,6 +72,7 @@ export async function apiRequest<T = unknown>(path: string, options: RequestOpti
     if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new ApiError(Code.OFFLINE);
 
     const token = options.token ?? (auth ? getSession()?.token : undefined);
+    const sessionRevision = getSessionRevision();
     if (auth && !token) throw new ApiError(Code.TOKEN_INVALID);
 
     const fields = Object.fromEntries(
@@ -105,7 +106,7 @@ export async function apiRequest<T = unknown>(path: string, options: RequestOpti
 
     if (json.code !== Code.OK) {
         // Chỉ đá phiên khi token bị từ chối đúng là token đang dùng (bỏ qua request cũ trả về muộn).
-        if (token && token === getSession()?.token) {
+        if (token && token === getSession()?.token && sessionRevision === getSessionRevision()) {
             if (json.code === Code.TOKEN_INVALID) clearSession('expired');
             if (json.code === Code.LOCKED) clearSession('locked');
         }

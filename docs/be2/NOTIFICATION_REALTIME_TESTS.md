@@ -1,5 +1,34 @@
 # BE2 – Notification & Realtime Integration Tests
 
+## C2 – Realtime sau BE2-015, BE2-019, Reconnect, A1 và A2
+
+| Đợt | Kết quả | Môi trường |
+|---|---|---|
+| BE2-015 RT-01 đến RT-12 | 12/12 PASS | Socket.IO thực tế, bổ sung mock lỗi truy vấn và disconnect trong lifecycle |
+| BE2-019 | 18/18 PASS | Tích hợp browser/realtime trước A1/A2 |
+| Reconnect RC-01 đến RC-12 | 12/12 PASS | Chrome, mất kết nối thực tế, thay đổi khi offline rồi kết nối lại |
+| A1 | Backend 399 PASS, 2 skipped; FE 20 PASS | Unit/regression |
+| A2 | Backend 414 PASS, 2 skipped; FE 68 PASS trên 9 file | Unit/regression, mock/fixture |
+| E2E realtime sau A1/A2 | NOT TESTED | Chưa chạy lại trên browser và backend thật |
+| FCM trên thiết bị | NOT TESTED | Chưa xác nhận |
+
+### Lifecycle và kiểm tra kết nối
+
+Socket client truyền token qua auth.token. Chỉ xem kết nối thành công sau event authenticated từ Backend. Frontend chuyển thành connected nội bộ; riêng transport connect chưa đủ. Công cụ verified-client.cjs phục vụ kiểm tra này; sử dụng token runtime từ môi trường và không ghi ra log. Không gửi joinchat giả để giữ kết nối. Server giữ heartbeat Socket.IO, kiểm tra account/token và quyền phòng chat, cleanup từng socket khi disconnect, bảo toàn các socket khác cùng tài khoản.
+
+Kịch bản BE2-015 đã nghiệm thu bao gồm xác thực, kết nối qua mốc 200 giây, tin nhắn/thông báo sau mốc này, nhiều socket, reconnect, cleanup, token/phòng không hợp lệ và hai lỗi lifecycle khi Prisma đang chờ hoặc reject. Khi chạy lại, ghi socket ID, PID, thời gian, số lần disconnect/reconnect, lý do và thời điểm event. Chỉ báo duy trì liên tục khi socket không disconnect kể cả có auto-reconnect.
+
+### Đồng bộ dữ liệu
+
+- post_updated đồng bộ số Like/Comment, REST xác định isLiked theo tài khoản. Cache và các request đang chờ phải được kiểm tra theo phiên.
+- Reconnect đã xác thực kích hoạt REST resync, phân biệt lần đầu và lần kết nối lại, gộp fetch cùng post, giữ các trang bình luận đã tải và draft, lọc SystemBot hiện có.
+- Chat cập nhật hội thoại, tin nhắn cuối, tin nhắn mới/xóa ở cuộc đang mở, giữ nội dung đang nhập. Notification cập nhật danh sách và unread, giữ thiết lập ON/OFF.
+- Kịch bản RC-01 đến RC-12 bao phủ Like, Unlike, bình luận, pagination/draft, gửi/xóa tin nhắn, unread, reconnect nhiều lần/nhiều tab, đổi phiên, request lúc khởi tạo và realtime sau reconnect.
+- A1 bổ sung kiểm tra quyền giữa REST và socket cho các luồng đã xác nhận. A2 kiểm thử ghi thất bại và đảm bảo không phát event thành công trước khi ghi dữ liệu thành công. Notification fan-out chỉ emit cho lần ghi thành công; từng người nhận có thể thất bại riêng.
+
+Kết quả Chrome này thuộc các đợt trước A1/A2. Các regression sau A2 là kiểm thử tự động, không phải bằng chứng E2E mới. Khi chạy lại dùng hai tài khoản demo, cô lập network ở client, giữ toàn bộ log tại local và đối chiếu REST với UI. Xem KNOWN_ISSUES.md về quyền legacy, outbox và kiểm thử PostgreSQL thật chưa hoàn thành.
+
+
 ## 1. Thông tin kiểm thử
 
 - **Dự án:** AI Motion Learning – Skill Assessment

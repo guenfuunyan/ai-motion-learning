@@ -7,6 +7,8 @@ import { checkNewItems, listPosts } from '../../shared/posts/api';
 import { useSession } from '../../shared/session/session';
 import { AppButton, ListStatus, PageHeader, PullToRefresh } from '../../shared/ui';
 import { EditPostButton, ExerciseEditor } from './ExerciseEditor';
+import { useRealtimeEvent } from '../realtime';
+import { PAGE_SIZE } from '../../config';
 
 export function NewsfeedPage() {
     const { userId, role } = useSession()!;
@@ -17,7 +19,11 @@ export function NewsfeedPage() {
         key: userId,
         cacheKey: `posts:list:${userId}`,
         fetchPage: listPosts,
+        fetchPrefix: (pages) => listPosts(0, undefined, pages * PAGE_SIZE),
         getId: (post) => post.id,
+    });
+    useRealtimeEvent('reconnected', () => {
+        if (list.loading || list.loadingMore || list.error) list.revalidate();
     });
 
     const latestPostId = list.items[0]?.id;

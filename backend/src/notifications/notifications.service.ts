@@ -89,21 +89,13 @@ export class NotificationsService implements INotificationQuery, INotificationCo
     }
 
     async setReadNotification(user: User, notificationId: string) {
-        const notification = await this.prisma.notification.findUnique({
-            where: { id: notificationId },
-        });
-
-        if (!notification || notification.userId !== user.id) {
-            throw new ApiException(ResponseCode.NO_DATA, 'Notification not found');
-        }
-
-        await this.prisma.notification.update({
-            where: { id: notificationId },
-            data: { isRead: true },
-        });
-
-        const badge = await this.prisma.notification.count({
-            where: { userId: user.id, isRead: false },
+        const badge = await this.prisma.$transaction(async (tx) => {
+            const notification = await tx.notification.findUnique({ where: { id: notificationId } });
+            if (!notification || notification.userId !== user.id) {
+                throw new ApiException(ResponseCode.NO_DATA, 'Notification not found');
+            }
+            await tx.notification.update({ where: { id: notificationId }, data: { isRead: true } });
+            return tx.notification.count({ where: { userId: user.id, isRead: false } });
         });
 
         return {

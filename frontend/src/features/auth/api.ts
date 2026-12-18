@@ -2,7 +2,7 @@ import { integration } from '../../integration/registry';
 import { apiRequest } from '../../shared/api/http';
 import type { Role } from '../../shared/api/types';
 import { getDeviceId } from '../../shared/session/device';
-import { clearSession, getSession, setSession, updateSession, type Session } from '../../shared/session/session';
+import { clearSession, getSession, getSessionRevision, setSession, updateSession, type Session } from '../../shared/session/session';
 
 interface LoginData {
     id: string;
@@ -90,11 +90,12 @@ export async function changePassword(password: string, newPassword: string): Pro
 /** Luôn xóa dữ liệu auth ở máy, kể cả khi server không phản hồi. */
 export async function logout() {
     const token = getSession()?.token;
+    const sessionRevision = getSessionRevision();
     try {
         if (token) await apiRequest('logout');
     } catch {
         // bỏ qua
     } finally {
-        clearSession('logout');
+        if (sessionRevision === getSessionRevision()) clearSession('logout');
     }
 }

@@ -2,16 +2,16 @@
 import { useEffect, useRef } from 'react';
 import {
     subscribeRealtimeEvent,
-    type RealtimeEvent,
+    type PostUpdate, type RealtimeEvent,
 } from './events';
 
 /**
  * Hook đăng ký sự kiện Realtime trong React.
  * Tự động hủy đăng ký khi component unmount.
  */
-export function useRealtimeEvent(
-    event: RealtimeEvent,
-    handler: () => void,
+export function useRealtimeEvent<E extends RealtimeEvent>(
+    event: E,
+    handler: (payload: E extends 'post_updated' ? PostUpdate : undefined) => void,
 ): void {
     const handlerRef = useRef(handler);
 
@@ -22,7 +22,7 @@ export function useRealtimeEvent(
     useEffect(() => {
         const unsubscribe = subscribeRealtimeEvent(
             event,
-            () => handlerRef.current(),
+            (payload) => handlerRef.current(payload),
         );
 
         return unsubscribe;

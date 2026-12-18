@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { Prisma } from '@prisma/client';
 import { PostsService } from '../../src/posts/posts.service.ts';
 import { PrismaService } from '../../src/prisma/prisma.service.ts';
 import { ApiException } from '../../src/common/exceptions/api.exception.ts';
@@ -52,12 +53,14 @@ const mockLockedPost = { ...mockPost, isLocked: true };
 const mockPrisma = {
     user: { findFirst: jest.fn() },
     post: { findUnique: jest.fn(), update: jest.fn() },
-    pushSetting: { findUnique: jest.fn(), create: jest.fn() },
+    block: { findFirst: jest.fn() },
+    pushSetting: { findUnique: jest.fn(), upsert: jest.fn() },
     notification: { create: jest.fn() },
 };
 
 const mockEventsGateway = {
     sendPushNotification: jest.fn(),
+    publishPostUpdate: jest.fn(),
 };
 
 describe('PostsService - likePost', () => {
@@ -83,6 +86,8 @@ describe('PostsService - likePost', () => {
 
         service = module.get<PostsService>(PostsService);
         jest.clearAllMocks();
+        mockEventsGateway.publishPostUpdate.mockReset();
+        mockPrisma.block.findFirst.mockResolvedValue(null);
 
         // Default mock setups for pushSettings and notifications to prevent undefined errors
         mockPrisma.pushSetting.findUnique.mockResolvedValue({
@@ -90,7 +95,7 @@ describe('PostsService - likePost', () => {
             notificationOn: 1,
             likeComment: 1,
         });
-        mockPrisma.pushSetting.create.mockResolvedValue({
+        mockPrisma.pushSetting.upsert.mockResolvedValue({
             userId: 'owner-1',
             notificationOn: 1,
             likeComment: 1,
@@ -121,9 +126,30 @@ describe('PostsService - likePost', () => {
         expect(result.is_liked).toBe('1');
         expect(result.like).toBe('1');
         expect(mockPrisma.post.update).toHaveBeenCalledWith({
-            where: { id: 'post-1' },
-            data: { likeIds: { push: 'user-1' } },
+            where: { id: 'post-1', isLocked: false, likeIds: { equals: [] } },
+            data: { likeIds: { set: ['user-1'] } },
         });
+        expect(mockEventsGateway.publishPostUpdate).toHaveBeenCalledWith('post-1', 'like', 'user-1');
+    });
+
+    it('uses an upsert when concurrent interactions initialize a missing push setting', async () => {
+        mockPrisma.user.findFirst.mockResolvedValue(mockActiveUser);
+        mockPrisma.post.findUnique.mockResolvedValue(mockPost);
+        mockPrisma.post.update.mockResolvedValue({ ...mockPost, likeIds: ['user-1'] });
+        mockPrisma.pushSetting.findUnique.mockResolvedValue(null);
+        await service.likePost('valid-token', 'post-1');
+        expect(mockPrisma.pushSetting.upsert).toHaveBeenCalledWith({ where: { userId: 'owner-1' }, create: { userId: 'owner-1' }, update: {} });
+        expect(mockPrisma.notification.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not publish a notification when its database insert fails', async () => {
+        mockPrisma.user.findFirst.mockResolvedValue(mockActiveUser);
+        mockPrisma.post.findUnique.mockResolvedValue(mockPost);
+        mockPrisma.post.update.mockResolvedValue({ ...mockPost, likeIds: ['user-1'] });
+        mockPrisma.notification.create.mockRejectedValueOnce(new Error('notification insert failed'));
+        await expect(service.likePost('valid-token', 'post-1')).resolves.toEqual({ like: '1', is_liked: '1' });
+        expect(mockEventsGateway.sendPushNotification).not.toHaveBeenCalled();
+        expect(mockEventsGateway.publishPostUpdate).toHaveBeenCalledTimes(1);
     });
 
     /**
@@ -139,9 +165,10 @@ describe('PostsService - likePost', () => {
         expect(result.is_liked).toBe('0');
         expect(result.like).toBe('0');
         expect(mockPrisma.post.update).toHaveBeenCalledWith({
-            where: { id: 'post-1' },
+            where: { id: 'post-1', isLocked: false, likeIds: { equals: ['user-1'] } },
             data: { likeIds: { set: [] } },
         });
+        expect(mockEventsGateway.publishPostUpdate).toHaveBeenCalledWith('post-1', 'like', 'user-1');
     });
 
     /**
@@ -199,6 +226,34 @@ describe('PostsService - likePost', () => {
         mockPrisma.post.update.mockRejectedValue(new Error('DB failure'));
 
         await expect(service.likePost('valid-token', 'post-1')).rejects.toThrow('DB failure');
+        expect(mockEventsGateway.publishPostUpdate).not.toHaveBeenCalled();
+    });
+
+    it('retries a stale comparison without overwriting another account or requiring notifications', async () => {
+        mockPrisma.user.findFirst.mockResolvedValue(mockActiveUser);
+        mockPrisma.post.findUnique.mockResolvedValueOnce(mockPost)
+            .mockResolvedValueOnce({ ...mockPost, likeIds: ['other'] });
+        mockPrisma.post.update.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('stale', {
+            code: 'P2025', clientVersion: 'test',
+        })).mockResolvedValueOnce({ ...mockPost, likeIds: ['other', 'user-1'] });
+        mockPrisma.pushSetting.findUnique.mockResolvedValueOnce({ notificationOn: 0, likeComment: 1 });
+
+        await expect(service.likePost('valid-token', 'post-1')).resolves.toEqual({ like: '2', is_liked: '1' });
+        expect(mockPrisma.post.update).toHaveBeenLastCalledWith({
+            where: { id: 'post-1', isLocked: false, likeIds: { equals: ['other'] } },
+            data: { likeIds: { set: ['other', 'user-1'] } },
+        });
+        expect(mockEventsGateway.publishPostUpdate).toHaveBeenCalledTimes(1);
+        expect(mockEventsGateway.sendPushNotification).not.toHaveBeenCalled();
+    });
+
+    it('returns the saved result when realtime delivery fails', async () => {
+        mockPrisma.user.findFirst.mockResolvedValue(mockActiveUser);
+        mockPrisma.post.findUnique.mockResolvedValue(mockPost);
+        mockPrisma.post.update.mockResolvedValue({ ...mockPost, likeIds: ['user-1'] });
+        mockEventsGateway.publishPostUpdate.mockRejectedValueOnce(new Error('delivery failure'));
+
+        await expect(service.likePost('valid-token', 'post-1')).resolves.toEqual({ like: '1', is_liked: '1' });
     });
 
     /**

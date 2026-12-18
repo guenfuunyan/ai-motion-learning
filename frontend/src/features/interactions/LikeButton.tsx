@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { ThumbsUpIcon } from '@phosphor-icons/react';
 import { errorMessage } from '../../shared/api/errors';
 import { AppButton } from '../../shared/ui';
@@ -6,34 +6,33 @@ import { likePost } from './api';
 
 interface Props {
     postId: string;
-    initialLiked: boolean;
-    initialCount: number;
+    liked: boolean;
+    count: number;
     disabled?: boolean;
+    onRefresh: (fallback?: { liked: boolean; count: number }) => Promise<void>;
 }
 
 /** Optimistic UI: đổi ngay, rollback nếu API lỗi. */
-export function LikeButton({ postId, initialLiked, initialCount, disabled }: Props) {
-    const [state, setState] = useState({ liked: initialLiked, count: initialCount });
+export function LikeButton({ postId, liked, count, disabled, onRefresh }: Props) {
+    const [optimistic, setOptimistic] = useState<{ liked: boolean; count: number }>();
     const [error, setError] = useState('');
     const inFlight = useRef(false); // API là toggle nên tuyệt đối không gửi chồng
 
-    useEffect(() => {
-        if (!inFlight.current) setState({ liked: initialLiked, count: initialCount });
-    }, [postId, initialLiked, initialCount]);
+    const state = optimistic ?? { liked, count };
 
     async function toggle() {
-        if (inFlight.current) return;
+        if (disabled || inFlight.current) return;
         inFlight.current = true;
-        const before = state;
         setError('');
-        setState({ liked: !before.liked, count: Math.max(0, before.count + (before.liked ? -1 : 1)) });
+        setOptimistic({ liked: !liked, count: Math.max(0, count + (liked ? -1 : 1)) });
         try {
-            setState(await likePost(postId));
+            await onRefresh(await likePost(postId));
         } catch (e) {
-            setState(before);
             setError(errorMessage(e));
+            void onRefresh();
         } finally {
             inFlight.current = false;
+            setOptimistic(undefined);
         }
     }
 
@@ -43,7 +42,7 @@ export function LikeButton({ postId, initialLiked, initialCount, disabled }: Pro
                 variant="link"
                 className={state.liked ? 'liked' : ''}
                 aria-pressed={state.liked}
-                disabled={disabled}
+                disabled={disabled || !!optimistic}
                 onClick={toggle}
             >
                 <ThumbsUpIcon size={18} weight={state.liked ? 'fill' : 'regular'} aria-hidden />

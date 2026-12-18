@@ -21,8 +21,8 @@ export function createSocketConnectionFactory(
             reconnection: true,
         });
 
-        // Ket noi transport thanh cong.
-        socket.on('connect', () => {
+        // Backend xác nhận token và đăng ký socket trước khi đồng bộ qua REST.
+        socket.on('authenticated', () => {
             console.info('[Realtime] Connected');
 
             onEvent('connected');
@@ -50,9 +50,18 @@ export function createSocketConnectionFactory(
             onEvent('push_notification');
         });
 
+        socket.on('post_updated', (value: unknown) => {
+            if (!value || typeof value !== 'object' || !('postId' in value) || !('type' in value)) return;
+            const { postId, type } = value;
+            if (typeof postId === 'string' && postId && (type === 'like' || type === 'comment')) {
+                onEvent('post_updated', { postId, type });
+            }
+        });
+
         // Xu ly loi ket noi.
         socket.on('connect_error', () => {
             console.warn('[Realtime] Connection error');
+            onEvent('disconnected');
         });
 
         socket.on('connection_error', () => {

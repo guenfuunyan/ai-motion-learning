@@ -7,6 +7,7 @@ import { UsersService } from '../users/users.service.ts';
 import { VerificationService } from './verification.service.ts';
 import { IAuthActions, IVerificationActions } from './auth.interfaces.ts';
 import { ApiException } from '../common/exceptions/api.exception.ts';
+import { SYSTEM_BOT_USER_ID } from '../common/constants/system-bot.ts';
 
 @Injectable()
 export class AuthService implements IAuthActions, IVerificationActions {
@@ -54,6 +55,9 @@ export class AuthService implements IAuthActions, IVerificationActions {
         if (!user) {
             throw new ApiException(ResponseCode.USER_NOT_VALIDATED, 'User is not validated');
         }
+        if (user.id === SYSTEM_BOT_USER_ID) {
+            throw new ApiException(ResponseCode.NOT_ACCESS, 'Not access');
+        }
 
         if (user.status === UserStatus.LOCKED) {
             throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
@@ -94,6 +98,12 @@ export class AuthService implements IAuthActions, IVerificationActions {
         if (!user) {
             throw new ApiException(ResponseCode.USER_NOT_VALIDATED, 'User is not validated');
         }
+        if (user.id === SYSTEM_BOT_USER_ID) {
+            throw new ApiException(ResponseCode.NOT_ACCESS, 'Not access');
+        }
+        if (user.status === UserStatus.LOCKED) {
+            throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
+        }
 
         if (user.token) {
             throw new ApiException(ResponseCode.ACTION_DONE_PREVIOUSLY, 'Action is not valid');
@@ -121,6 +131,12 @@ export class AuthService implements IAuthActions, IVerificationActions {
         if (!user) {
             throw new ApiException(ResponseCode.USER_NOT_VALIDATED, 'User is not validated');
         }
+        if (user.id === SYSTEM_BOT_USER_ID) {
+            throw new ApiException(ResponseCode.NOT_ACCESS, 'Not access');
+        }
+        if (user.status === UserStatus.LOCKED) {
+            throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
+        }
 
         if (user.token) {
             throw new ApiException(ResponseCode.USER_EXISTED, 'User existed');
@@ -145,11 +161,19 @@ export class AuthService implements IAuthActions, IVerificationActions {
         };
     }
 
-    async changeInfoAfterSignup(dto: ChangeInfoAfterSignupDto, avatarUrl?: string) {
-        const user = await this.usersService.findByToken(dto.token);
-        if (!user) {
+    async authenticateSignupProfile(token: string) {
+        const user = await this.usersService.findByToken(token);
+        if (!user || user.id === SYSTEM_BOT_USER_ID) {
             throw new ApiException(ResponseCode.TOKEN_INVALID, 'Token is invalid');
         }
+        if (user.status === UserStatus.LOCKED) {
+            throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
+        }
+        return user;
+    }
+
+    async changeInfoAfterSignup(dto: ChangeInfoAfterSignupDto, avatarUrl?: string) {
+        const user = await this.authenticateSignupProfile(dto.token);
 
         if (dto.username === user.phonenumber) {
             throw new ApiException(

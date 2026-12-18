@@ -1,5 +1,62 @@
 # BE2 – Known Issues & Technical Improvements
 
+## C2 – Danh mục trạng thái hiện hành sau A2
+
+Các mục lịch sử bên dưới giữ nguyên giá trị tham chiếu theo thời điểm kiểm thử. Khi trạng thái khác nhau, dùng bảng C2 này cho review.
+
+| Hạng mục | Trạng thái | Phạm vi còn lại |
+|---|---|---|
+| BE2-020 / BE2-003 | PASS trong phạm vi đã test | FFmpeg lỗi được cô lập, binary local cần đúng định dạng và chạy được; không tái kiểm upload sau A2 |
+| BE2-015 | PASS 12/12 | Chưa chạy lại E2E duy trì socket sau A2 |
+| BE2-019 | PASS 18/18 | Chưa chạy lại đa client browser sau A2 |
+| Reconnect | PASS 12/12 | Kiểm thử Chrome trước A1/A2; regression sau A2 đã pass |
+| A1 | PASS có giới hạn | Legacy API và chính sách truy cập còn thiếu quyết định |
+| A2 | PASS có giới hạn | Mock transaction/rollback/concurrency; thực nghiệm DB chưa có |
+| A0.8 | BLOCKED / tạm hoãn | Thiếu quyền sử dụng model assets và điều kiện model thực |
+| FCM | NOT TESTED | Chưa xác nhận push thật trên thiết bị |
+| E2E tổng thể sau A1/A2 | NOT TESTED | Cần môi trường cô lập và dữ liệu demo |
+| PostgreSQL thật sau A2 | NOT TESTED | Cần xác minh transaction isolation, unique conflict, rollback và concurrent writes |
+
+### Các vấn đề BE2 lịch sử còn cần review
+
+| ID | Trạng thái hiện tại |
+|---|---|
+| BE2-001, BE2-002 | RESOLVED trong môi trường local đã kiểm thử |
+| BE2-004, BE2-006, BE2-007 | PASS trong phạm vi RT và A1; nhiều thiết bị, quyền mở rộng cần xác nhận |
+| BE2-005 | NOT TESTED trên thiết bị thật |
+| BE2-008 | PARTIALLY VERIFIED, cần kiểm tra đầy đủ các loại push |
+| BE2-009 | PARTIALLY VERIFIED, vòng đời token và nhiều thiết bị FCM chưa nghiệm thu |
+| BE2-010, BE2-013 | PASS ở luồng đồng bộ đã test; contract payload đầy đủ cần review |
+| BE2-011, BE2-012 | PASS ở các đường đã sửa A1, chính sách legacy còn cần xác nhận |
+| BE2-014 | NEED CONFIRMATION về yêu cầu nghiệp vụ còn nêu ở các mục lịch sử |
+| BE2-016, BE2-017 | RESOLVED trong đợt tích hợp trước |
+| BE2-018 | PENDING, chưa xử lý đầy đủ trải nghiệm và kết quả HTML/ZIP |
+
+### NEED CONFIRMATION – BE Lead / sản phẩm
+
+| Vấn đề | Quyết định cần có |
+|---|---|
+| DELETE /delete_post/:id | Hợp đồng legacy không token được giữ theo quyết định A1. Xác định actor, quyền owner/admin, migration client |
+| GET/POST/PATCH/DELETE /users | Legacy chưa bảo mật toàn diện; xác định contract xác thực, role quản trị, trường được trả về và ghi |
+| set_comment nhận score | Giữ legacy theo quyết định A1. Xác nhận chuyển việc ghi score sang API chuyên dụng và xử lý tương thích client |
+| Đọc/ghi dữ liệu theo user_id | Rà soát quyền giáo viên đọc/tác động tài khoản khác, saved search, block, notification và các API legacy liên quan |
+| Chính sách hiển thị | Quyền đọc bài/bình luận/score sau rời khóa học, tài khoản bị khóa, video public và quyền truy cập media |
+| Sửa/xóa bình luận | Chưa xác nhận endpoint trực tiếp và chính sách owner/admin, chưa có E2E |
+| Upload trùng / retry | Idempotency cho upload, bài viết, comment và message cần contract; toggle Like có ý nghĩa toggle, cần làm rõ retry |
+| Media lifecycle | Xóa trên remote storage, shared media reference, file orphan cần chính sách và khả năng API; không tự xóa file cũ |
+| Event delivery | Durable outbox/replay và đối soát Elasticsearch sau lỗi đồng bộ chưa triển khai |
+| Dữ liệu cũ | Kiểm tra dữ liệu hội thoại trùng hiện hữu bằng phương án được duyệt, chưa làm sạch dữ liệu |
+| Credential | C3 loại bỏ fallback credential trong source. Cần BE Lead xác minh/rotate credential và phối hợp xử lý lịch sử Git; không đưa giá trị vào PR |
+
+### BLOCKED / NOT TESTED bổ sung
+
+- GVHMR thực, checkpoint, SMPL/SMPL-X assets và quyền cấp phép chưa đầy đủ, không có kết quả inference 3D. A0.8 hoãn.
+- AI HTML/ZIP, FCM và các mục nghiệp vụ chờ xác nhận trong báo cáo lịch sử chưa được mở rộng trong C2. Không suy ra pass từ API mock.
+- Hai Backend test skipped vẫn được báo riêng, không tính là PASS.
+- Không có bằng chứng stress test production, rollback thực tế trên PostgreSQL sau A2, E2E toàn hệ thống sau A1/A2 hoặc triển khai production.
+- A3, B2 và C1 chưa triển khai trong đợt này.
+
+
 ## 1. Thông tin chung
 
 - **Dự án:** AI Motion Learning – Skill Assessment

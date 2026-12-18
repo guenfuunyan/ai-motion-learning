@@ -285,6 +285,13 @@ describe('AuthService', () => {
     });
 
     describe('changeInfoAfterSignup', () => {
+        it('rejects locked accounts before changing their profile', async () => {
+            usersService.findByToken.mockResolvedValue({ ...mockUser, status: UserStatus.LOCKED });
+            usersService.update.mockClear();
+            await expect(service.changeInfoAfterSignup({ token: 'fixture', username: 'new' }))
+                .rejects.toMatchObject({ code: ResponseCode.ACCOUNT_LOCKED });
+            expect(usersService.update).not.toHaveBeenCalled();
+        });
         it('should throw TOKEN_INVALID if token invalid', async () => {
             usersService.findByToken.mockResolvedValue(null);
             const call = () =>
@@ -337,5 +344,18 @@ describe('AuthService', () => {
                 avatar: 'new.jpg',
             });
         });
+    });
+
+    it('does not issue or verify a login token for the reserved SystemBot identity', async () => {
+        usersService.findByPhonenumber.mockResolvedValue({
+            ...mockUser,
+            id: '00000000-0000-0000-0000-000000000001',
+        });
+        await expect(service.login({ phonenumber: mockUser.phonenumber, password: mockUser.password }))
+            .rejects.toMatchObject({ code: ResponseCode.NOT_ACCESS });
+        await expect(service.getVerifyCode(mockUser.phonenumber))
+            .rejects.toMatchObject({ code: ResponseCode.NOT_ACCESS });
+        expect(usersService.updateToken).not.toHaveBeenCalled();
+        expect(verificationService.generateAndStoreCode).not.toHaveBeenCalled();
     });
 });

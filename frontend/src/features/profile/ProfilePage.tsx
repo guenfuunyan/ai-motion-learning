@@ -20,6 +20,8 @@ import { PostItem } from '../interactions/PostItem';
 import { getProfile, type Profile } from './api';
 import { ProfileDetailsForm } from './ProfileDetailsForm';
 import './profile.css';
+import { useRealtimeEvent } from '../realtime';
+import { PAGE_SIZE } from '../../config';
 
 function StudentCourses({ studentId }: { studentId: string }) {
     const list = usePagedList({ key: studentId, fetchPage: (p) => listCoursesOfStudent(studentId, p), getId: (c) => c.id });
@@ -34,7 +36,11 @@ function StudentCourses({ studentId }: { studentId: string }) {
 
 function ProfilePosts({ profile }: { profile: Profile }) {
     const session = useSession()!;
-    const list = usePagedList({ key: profile.id, fetchPage: (p) => listPosts(p, profile.id), getId: (p) => p.id });
+    const list = usePagedList({ key: profile.id, fetchPage: (p) => listPosts(p, profile.id),
+        fetchPrefix: (pages) => listPosts(0, profile.id, pages * PAGE_SIZE), getId: (p) => p.id });
+    useRealtimeEvent('reconnected', () => {
+        if (list.loading || list.loadingMore || list.error) list.revalidate();
+    });
     const { SubmitExerciseButton, EditPostButton } = integration;
     return (
         <>

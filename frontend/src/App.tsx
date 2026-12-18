@@ -23,7 +23,7 @@ import { integration } from './integration/registry';
 import type { Role } from './shared/api/types';
 import { isAdmin } from './shared/permissions/permissions';
 import { RoleBadge } from './shared/permissions/RoleBadge';
-import { useSession } from './shared/session/session';
+import { getSessionRevision, useSession } from './shared/session/session';
 import { Avatar, Brand, EmptyState, OfflineBanner, ToastViewport } from './shared/ui';
 
 /** Chưa đăng nhập mới vào được. */
@@ -90,7 +90,7 @@ function PrivateLayout() {
 
     return (
         // key: đổi tài khoản thì dựng lại toàn bộ, không giữ dữ liệu cũ
-        <div key={session.userId} className="shell">
+        <div key={getSessionRevision()} className="shell">
             <a className="skip-link" href="#main">
                 Bỏ qua điều hướng
             </a>

@@ -1,5 +1,5 @@
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
     BellIcon,
@@ -17,7 +17,8 @@ import { errorMessage } from '../../shared/api/errors';
 import { writeCache } from '../../shared/cache/cache';
 import { formatDateTime } from '../../shared/format/date';
 import { usePagedList } from '../../shared/hooks/usePagedList';
-import { useSession } from '../../shared/session/session';
+import { getSessionRevision, useSession } from '../../shared/session/session';
+import { PAGE_SIZE } from '../../config';
 import { AppButton, Avatar, Badge, ListStatus, PageHeader, PullToRefresh, Skeleton, showToast } from '../../shared/ui';
 import { listNotifications, markNotificationRead, notificationLink, type NotificationItem, type NotificationKind } from './api';
 
@@ -48,31 +49,47 @@ function NotificationIcon({ kind }: { kind: NotificationKind }) {
 }
 
 export function NotificationsPage() {
-    const { userId } = useSession()!;
+    const { userId, token } = useSession()!;
+    const sessionRevision = getSessionRevision();
     const [group, setGroup] = useState<'0' | '1'>('0');
     const [markingId, setMarkingId] = useState('');
+    const [unread, setUnread] = useState<number>();
+    const mounted = useRef(false);
+    const currentGroup = useRef(group);
+    currentGroup.current = group;
+    useEffect(() => {
+        mounted.current = true;
+        setUnread(undefined);
+        return () => { mounted.current = false; };
+    }, [userId, token]);
 
     const cacheKey = `notifications:${userId}:${group}`;
 
-    const list = usePagedList({
-        key: `${userId}:${group}`,
+    const list = usePagedList<NotificationItem>({
+        key: `${userId}:${token}:${group}`,
         cacheKey,
         fetchPage: (page) => listNotifications(page, group),
+        fetchPrefix: (pages) => listNotifications(0, group, pages * PAGE_SIZE),
+        onPage: (page) => setUnread(page.badge),
         getId: (item) => item.id,
     });
 
     // CONG-03: Tự động làm mới danh sách thông báo
     // khi nhận được sự kiện Realtime.
     useRealtimeEvent('push_notification', () => {
-        void list.refresh();
+        list.revalidate();
     });
+    useRealtimeEvent('reconnected', list.revalidate);
 
     async function markAsRead(item: NotificationItem) {
         if (item.read || markingId) return;
         setMarkingId(item.id);
         try {
-            await markNotificationRead(item.id);
-            list.setItems((prev) => {
+            const badge = await markNotificationRead(item.id);
+            if (!mounted.current || sessionRevision !== getSessionRevision()) return;
+            if (badge !== undefined) setUnread(badge);
+            if (group === currentGroup.current) list.setItems((prev) => {
+                if (sessionRevision !== getSessionRevision()) return prev;
                 const updated = prev.map((n) =>
                     n.id === item.id
                         ? { ...n, read: true }
@@ -81,16 +98,18 @@ export function NotificationsPage() {
                 writeCache(cacheKey, updated);
                 return updated;
             });
+            list.revalidate();
         } catch (e) {
-            showToast(errorMessage(e), 'error');
+            if (mounted.current && sessionRevision === getSessionRevision()) showToast(errorMessage(e), 'error');
         } finally {
-            setMarkingId('');
+            if (mounted.current && sessionRevision === getSessionRevision()) setMarkingId('');
         }
     }
 
     return (
         <section>
             <PageHeader title="Thông báo" onRefresh={list.refresh} refreshing={list.loading}>
+                {unread !== undefined && <Badge variant="gv">Chưa đọc: {unread}</Badge>}
                 <Link to="/settings" className="btn btn-secondary">
                     <GearIcon size={18} aria-hidden />
                     Cài đặt

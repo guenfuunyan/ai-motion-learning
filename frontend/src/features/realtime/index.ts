@@ -2,6 +2,7 @@ export {
     subscribeRealtimeEvent,
     emitRealtimeEvent,
     type RealtimeEvent,
+    type RealtimeArgs,
 } from './events';
 
 export { useRealtimeEvent } from './useRealtimeEvent';

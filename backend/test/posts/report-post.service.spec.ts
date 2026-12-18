@@ -6,6 +6,7 @@ import { PrismaService } from '../../src/prisma/prisma.service.ts';
 import { ApiException } from '../../src/common/exceptions/api.exception.ts';
 import { ResponseCode } from '../../src/enums/response-code.enum.ts';
 import { MediaService } from '../../src/posts/media.service';
+import { Prisma } from '@prisma/client';
 
 // Mock data
 const mockActiveUser = {
@@ -85,6 +86,15 @@ describe('PostsService - reportPost', () => {
 
         service = module.get<PostsService>(PostsService);
         jest.clearAllMocks();
+    });
+
+    it('maps a concurrent duplicate report to the existing rejection code', async () => {
+        mockPrisma.user.findFirst.mockResolvedValue(mockActiveUser);
+        mockPrisma.post.findUnique.mockResolvedValue(mockPost);
+        mockPrisma.report.findUnique.mockResolvedValue(null);
+        mockPrisma.report.create.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('unique fixture', { code: 'P2002', clientVersion: 'test' }));
+        await expect(service.reportPost('valid-token', 'post-1', 'fixture', 'fixture'))
+            .rejects.toMatchObject({ code: ResponseCode.ACTION_DONE_PREVIOUSLY });
     });
 
     /**

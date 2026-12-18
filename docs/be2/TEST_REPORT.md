@@ -1,5 +1,40 @@
 # BE2 – Integration Testing Report
 
+## C2 – Kết quả nghiệm thu mới nhất
+
+Các số liệu dưới đây là kết quả đã ghi nhận và được nghiệm thu trước C2. C2 chỉ cập nhật tài liệu, không chạy lại test. Những số liệu ở mục cũ là lịch sử từng đợt, không cộng dồn vào kết quả hiện tại.
+
+| Phạm vi | Kết quả | Loại bằng chứng |
+|---|---|---|
+| Backend build sau A2 | PASS | npm run build |
+| Backend sau A2 | 38 suites, 414 PASS, 2 skipped | Jest unit/regression, Prisma mock |
+| Frontend sau A2 | 9 test files, 68 PASS | Vitest regression |
+| Backend sau A1 | 37 suites, 399 PASS, 2 skipped | Jest unit/regression |
+| Frontend regression A1 | 20/20 PASS | Vitest regression |
+| BE2-015 | 12/12 PASS | Socket.IO thực tế và tình huống lifecycle có mock |
+| BE2-019 | 18/18 PASS | Kiểm thử integration/realtime trước A1/A2 |
+| Reconnect | 12/12 PASS | Chrome trước A1/A2, mất kết nối thực tế |
+| Media Server API độc lập | 35/35 PASS | FastAPI TestClient, fixture/mock và SQLite cô lập |
+| PostgreSQL transaction/concurrency thật sau A2 | NOT TESTED | Chưa có kết quả thực nghiệm |
+| Global E2E sau A1/A2 | NOT TESTED | Chưa chạy lại |
+| FCM end-to-end | NOT TESTED | Chưa có bằng chứng nhận push trên thiết bị |
+
+### Nội dung hồi quy được bàn giao
+
+- BE2-020: binary ffmpeg-static PE x64 bị cắt cụt gây spawn EFTYPE. Thực thi FFmpeg bằng execFile ở phạm vi Promise, xử lý cả lỗi khởi chạy và lỗi tiến trình, cleanup tệp tạm, giữ video gốc nếu thumbnail thất bại. Monitor lỗi nghiêm trọng ghi PID và RSS, giữ hành vi thoát mặc định. Entry point dist/src/main.js. Upload local đã được kiểm thử trong đợt BE2-020, C2 không chạy lại.
+- BE2-015: bỏ timeout 200 giây yêu cầu joinchat, giữ heartbeat hợp lệ. Quản lý nhiều socket, cleanup khi disconnect kể cả trong lúc truy vấn xác thực, xử lý Promise rejection. Phân biệt reconnect với kết nối liên tục.
+- BE2-019: event post_updated sau khi ghi dữ liệu, số Like/Comment được đồng bộ và isLiked theo tài khoản. Kiểm tra Like/Unlike và bình luận giữa các client.
+- Reconnect: lấy dữ liệu REST sau lần kết nối lại đã xác thực, tránh refresh trùng ở kết nối đầu, gộp yêu cầu theo post, giữ trang bình luận và bản nháp, đồng bộ cuộc hội thoại đang mở, tin nhắn bị xóa, thông báo và unread, không áp dụng kết quả phiên cũ khi đổi tài khoản.
+- A1: chặn giả mạo SystemBot ở đăng nhập/xác thực và bình luận, kiểm tra tài khoản khóa, course/block, quyền ghi và quyền chat tại các đường đã xác nhận. Các API legacy được giữ theo quyết định nghiệm thu.
+- A2: transaction cho ghi nhiều bản ghi, rollback khi lỗi, chat dùng Serializable và retry có giới hạn cho xung đột, xử lý trùng report và push setting, chỉ phát sự kiện sau ghi thành công. Mock concurrency và fault injection xác minh thứ tự ghi/phát, nhưng chưa đo trên PostgreSQL thật. Cleanup file mới khi ghi thất bại được kiểm tra với fixture media cô lập, giữ file cũ.
+
+### Nghiên cứu AI độc lập đã thực hiện
+
+A0.3 xác nhận CUDA và môi trường riêng. A0.4 có 35/35 kiểm tra API độc lập, gồm health, validation, job/error trên fixture. Health ghi nhận model_configured=false, không có inference GVHMR.
+
+A0.5 benchmark YOLO chuyển động dân dụng trên RTX 4050 Laptop 6 GB, 479 frame (156 vẫy tay, 323 đi bộ), phát hiện trên 449 frame (93,74%), 13,551 giây, 35,35 FPS. Peak RSS 1394 MiB, CUDA allocated 181,3 MiB, reserved 330 MiB, GPU sampled 491 MiB. Các chỉ số là phép đo benchmark đó, không suy rộng sang pose 3D. Hạn chế gồm phản chiếu, người xa camera và cổ chân bị khuất. Không có ground truth định lượng sai số khớp. A0.6/A0.7 rà soát tương thích và giấy phép, A0.8 tạm hoãn do quyền sử dụng model assets và điều kiện phụ thuộc chưa đầy đủ. Kết quả và video gốc lưu riêng ở local, không đưa vào PR.
+
+
 ## 1. Thông tin chung
 
 - **Dự án:** AI Motion Learning – Skill Assessment

@@ -12,15 +12,15 @@ import { toPostSummary, type RawPost } from './normalize';
  * Chỉ phân trang bằng `index`. KHÔNG gửi kèm last_id: backend vừa lọc theo last_id vừa skip theo index
  * nên sẽ nhảy cóc bài.
  */
-export async function listPosts(page: number, userId?: string): Promise<Page<PostSummary>> {
+export async function listPosts(page: number, userId?: string, count = PAGE_SIZE): Promise<Page<PostSummary>> {
     const data = await orIfNoData(
         apiRequest<{ posts: RawPost[] }>('get_list_posts', {
-            body: { index: String(page), count: String(PAGE_SIZE), user_id: userId },
+            body: { index: String(page), count: String(count), user_id: userId },
         }),
         { posts: [] },
     );
     // Server có thể lọc bớt bài rỗng nên còn bài nào thì vẫn cho tải tiếp.
-    return { items: data.posts.map(toPostSummary), hasMore: data.posts.length >= PAGE_SIZE };
+    return { items: data.posts.map(toPostSummary), hasMore: data.posts.length >= count };
 }
 
 export async function getPost(postId: string): Promise<PostSummary> {

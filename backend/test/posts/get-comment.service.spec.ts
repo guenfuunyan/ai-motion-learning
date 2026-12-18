@@ -332,8 +332,9 @@ describe('PostsService - getComment', () => {
 
         const result = await service.getComment('valid-token', 'post-1', 0, 20);
 
-        expect(result.data).toHaveLength(2);
+        expect(result.data).toHaveLength(0);
         expect(result.is_blocked).toBe('1');
+        expect(mockPrisma.comment.findMany).not.toHaveBeenCalled();
     });
 
     /**

@@ -64,6 +64,7 @@ export class ConversationsController {
             count,
             dto.partnerId,
             dto.conversationId,
+            dto.latest === '1',
         );
         return ApiResponse.success(result);
     }
