@@ -1,7 +1,7 @@
 import { Controller, Get, Param, Res, Headers, HttpStatus, Query } from '@nestjs/common';
 import { MediaService } from './media.service';
 import type { Response } from 'express';
-import { Readable } from 'stream';
+import { Readable, pipeline } from 'stream';
 
 @Controller('videos')
 export class MediaController {
@@ -43,9 +43,15 @@ export class MediaController {
             // Stream the body
             if (response.body) {
                 // Node 18 fetch body is a Web Stream, convert to Node Stream
-                Readable.fromWeb(
-                    response.body as unknown as Parameters<typeof Readable.fromWeb>[0],
-                ).pipe(res);
+                // pipeline thay .pipe: trình duyệt hủy giữa chừng hoặc media server đóng kết nối
+                // thì lỗi được bắt ở đây, không làm sập cả backend (Unhandled 'error' event)
+                pipeline(
+                    Readable.fromWeb(
+                        response.body as unknown as Parameters<typeof Readable.fromWeb>[0],
+                    ),
+                    res,
+                    () => undefined,
+                );
             } else {
                 res.status(HttpStatus.NOT_FOUND).send('Video not found');
             }
@@ -87,9 +93,15 @@ export class MediaController {
             // Stream the body
             if (response.body) {
                 // Node 18 fetch body is a Web Stream, convert to Node Stream
-                Readable.fromWeb(
-                    response.body as unknown as Parameters<typeof Readable.fromWeb>[0],
-                ).pipe(res);
+                // pipeline thay .pipe: trình duyệt hủy giữa chừng hoặc media server đóng kết nối
+                // thì lỗi được bắt ở đây, không làm sập cả backend (Unhandled 'error' event)
+                pipeline(
+                    Readable.fromWeb(
+                        response.body as unknown as Parameters<typeof Readable.fromWeb>[0],
+                    ),
+                    res,
+                    () => undefined,
+                );
             } else {
                 res.status(HttpStatus.NOT_FOUND).send('Video not found');
             }
