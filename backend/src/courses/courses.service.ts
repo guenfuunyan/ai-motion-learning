@@ -61,8 +61,10 @@ export class CoursesService implements ICourseQuery {
 
         if (is_accept === '1') {
             await this.prisma.$transaction(async (tx) => {
-                await tx.enrollment.create({
-                    data: { studentId: user_id, teacherId: requester.id },
+                // Đã ghi danh từ trước thì vẫn coi là duyệt xong và xóa yêu cầu, không báo lỗi DB
+                await tx.enrollment.createMany({
+                    data: [{ studentId: user_id, teacherId: requester.id }],
+                    skipDuplicates: true,
                 });
                 await tx.enrollmentRequest.delete({ where: { id: request.id } });
             });
@@ -342,6 +344,21 @@ export class CoursesService implements ICourseQuery {
             throw new ApiException(
                 ResponseCode.NOT_ACCESS,
                 'Không thể đăng ký học do có thiết lập chặn giữa giảng viên và học viên',
+            );
+        }
+
+        const alreadyEnrolled = await this.prisma.enrollment.findFirst({
+            where: { teacherId: course_id, studentId: user_id },
+        });
+        const alreadyRequested = await this.prisma.enrollmentRequest.findFirst({
+            where: { teacherId: course_id, studentId: user_id },
+        });
+        if (alreadyEnrolled || alreadyRequested) {
+            throw new ApiException(
+                ResponseCode.ACTION_DONE_PREVIOUSLY,
+                alreadyEnrolled
+                    ? 'Bạn đã ghi danh khóa học này'
+                    : 'Bạn đã gửi yêu cầu ghi danh trước đó',
             );
         }
 
