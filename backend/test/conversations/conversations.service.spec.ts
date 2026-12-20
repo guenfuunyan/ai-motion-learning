@@ -20,6 +20,7 @@ const mockUser: User = {
     height: null,
     status: UserStatus.ACTIVE,
     online: false,
+    verified: true,
     createdAt: new Date(),
     updatedAt: new Date(),
 };
@@ -106,6 +107,10 @@ const mockPrisma = {
     pushSetting: {
         findUnique: jest.fn(),
         upsert: jest.fn(),
+    },
+    notification: {
+        findFirst: jest.fn(),
+        delete: jest.fn(),
     },
 };
 
@@ -345,6 +350,128 @@ describe('ConversationsService', () => {
             } catch (e) {
                 expect((e as ApiException).code).toBe(ResponseCode.NOT_ACCESS);
             }
+        });
+    });
+
+    describe('deleteMessage - tin cuối và thông báo (BUG-14)', () => {
+        const sentAt = mockSentMessage.createdAt;
+        const windowEnd = new Date(sentAt.getTime() + 10_000);
+        let consoleError: jest.SpyInstance;
+
+        beforeEach(() => {
+            jest.clearAllMocks();
+            consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+            prisma.message.findUnique.mockResolvedValue(mockSentMessage);
+            prisma.message.update.mockResolvedValue({
+                ...mockSentMessage,
+                isDeleted: true,
+                content: '',
+            });
+            prisma.message.findFirst.mockResolvedValue(null); // không có tin kế tiếp của cùng người gửi
+            prisma.user.findUnique.mockResolvedValue(mockPartner);
+            prisma.notification.findFirst.mockResolvedValue({ id: 'notif-1' });
+            prisma.notification.delete.mockResolvedValue({ id: 'notif-1' });
+        });
+        afterEach(() => consoleError.mockRestore());
+
+        it('xóa thông báo "đã gửi tin nhắn" của chính tin vừa xóa (theo người nhận, người gửi, hội thoại, thời điểm)', async () => {
+            await service.deleteMessage(mockUser, 'msg-2');
+
+            expect(prisma.notification.findFirst).toHaveBeenCalledWith({
+                where: {
+                    userId: 'user-b',
+                    actorId: 'user-a',
+                    type: 'message',
+                    objectId: 'conv-1',
+                    createdAt: { gte: sentAt, lt: windowEnd },
+                },
+                orderBy: { createdAt: 'asc' },
+                select: { id: true },
+            });
+            expect(prisma.notification.delete).toHaveBeenCalledWith({ where: { id: 'notif-1' } });
+        });
+
+        it('có tin kế tiếp của cùng người gửi: chỉ nhận thông báo tạo trước tin đó, không xóa nhầm thông báo của tin sau', async () => {
+            const nextAt = new Date(sentAt.getTime() + 2_000);
+            prisma.message.findFirst.mockResolvedValue({ createdAt: nextAt });
+
+            await service.deleteMessage(mockUser, 'msg-2');
+
+            expect(prisma.message.findFirst).toHaveBeenCalledWith({
+                where: {
+                    conversationId: 'conv-1',
+                    senderId: 'user-a',
+                    createdAt: { gt: sentAt },
+                },
+                orderBy: { createdAt: 'asc' },
+                select: { createdAt: true },
+            });
+            expect(prisma.notification.findFirst).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    where: expect.objectContaining({ createdAt: { gte: sentAt, lt: nextAt } }),
+                }),
+            );
+        });
+
+        it('người nhận đã tắt thông báo (không có thông báo nào): không xóa gì và vẫn xóa tin', async () => {
+            prisma.notification.findFirst.mockResolvedValue(null);
+
+            const result = await service.deleteMessage(mockUser, 'msg-2');
+
+            expect(result).toEqual({});
+            expect(prisma.notification.delete).not.toHaveBeenCalled();
+            expect(prisma.message.update).toHaveBeenCalledTimes(1);
+        });
+
+        it('lỗi khi xóa thông báo không làm hỏng việc xóa tin', async () => {
+            prisma.notification.findFirst.mockRejectedValue(new Error('db down'));
+
+            await expect(service.deleteMessage(mockUser, 'msg-2')).resolves.toEqual({});
+
+            expect(prisma.message.update).toHaveBeenCalledTimes(1);
+            expect(mockEventsGateway.emitDeleteMessage).toHaveBeenCalled();
+        });
+
+        it('người khác không xóa được tin của mình thì không đụng tới thông báo nào', async () => {
+            prisma.message.findUnique.mockResolvedValue(mockMessage); // do user-b gửi
+
+            await expect(service.deleteMessage(mockUser, 'msg-1')).rejects.toThrow(ApiException);
+
+            expect(prisma.notification.findFirst).not.toHaveBeenCalled();
+            expect(prisma.notification.delete).not.toHaveBeenCalled();
+        });
+
+        it('báo deletemessage cho cả người nhận và người xóa để cả hai tải lại danh sách hội thoại', async () => {
+            await service.deleteMessage(mockUser, 'msg-2');
+
+            expect(mockEventsGateway.emitDeleteMessage).toHaveBeenCalledTimes(2);
+            expect(mockEventsGateway.emitDeleteMessage).toHaveBeenCalledWith(
+                'user-b',
+                expect.objectContaining({ message_id: 'msg-2' }),
+            );
+            expect(mockEventsGateway.emitDeleteMessage).toHaveBeenCalledWith(
+                'user-a',
+                expect.objectContaining({ message_id: 'msg-2' }),
+            );
+        });
+
+        it('danh sách hội thoại lấy tin cuối trong các tin chưa xóa (tin trước đó, hoặc rỗng nếu hết)', async () => {
+            const earlier: Message = { ...mockSentMessage, id: 'msg-0', content: 'Tin trước đó' };
+            prisma.conversation.findMany.mockResolvedValue([mockConversation]);
+            prisma.message.groupBy.mockResolvedValue([]);
+            prisma.message.findFirst.mockResolvedValue(earlier);
+
+            const afterDelete = await service.getListConversation(mockUser, 0, 10);
+
+            expect(prisma.message.findFirst).toHaveBeenCalledWith({
+                where: { conversationId: 'conv-1', isDeleted: false },
+                orderBy: { createdAt: 'desc' },
+            });
+            expect(afterDelete.data[0].lastmessage?.message).toBe('Tin trước đó');
+
+            prisma.message.findFirst.mockResolvedValue(null);
+            const allDeleted = await service.getListConversation(mockUser, 0, 10);
+            expect(allDeleted.data[0].lastmessage).toBeNull();
         });
     });
 

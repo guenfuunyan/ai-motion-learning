@@ -9,6 +9,7 @@ import { EventsGateway } from '../events/events.gateway.ts';
 import { ApiException } from '../common/exceptions/api.exception.ts';
 import { ResponseCode } from '../enums/response-code.enum.ts';
 import { GRADING_STATUS, resolveGradingMode } from './grading-mode.ts';
+import { notifyGradingResult } from './grading-notification.ts';
 import { parsePoseSequence } from './pose-sequence.ts';
 
 // Tài khoản hệ thống (seed bằng migration) là tác giả của các comment điểm tự động.
@@ -249,6 +250,7 @@ export class GradingService {
                     gradingError: message || 'Chấm điểm thất bại trên máy tính',
                 },
             });
+            await notifyGradingResult(this.prisma, this.eventsGateway, post, GRADING_STATUS.FAILED);
             return { id: postId, grading_status: GRADING_STATUS.FAILED };
         }
 
@@ -318,6 +320,7 @@ export class GradingService {
             post_id: postId,
             score: score.toString(),
         });
+        await notifyGradingResult(this.prisma, this.eventsGateway, post, GRADING_STATUS.DONE);
 
         return {
             id: postId,

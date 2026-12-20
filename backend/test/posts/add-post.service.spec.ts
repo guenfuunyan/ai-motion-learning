@@ -56,7 +56,7 @@ describe('PostsService - addPost', () => {
         },
         block: { findFirst: jest.fn() },
         enrollment: { findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
-        pushSetting: { upsert: jest.fn() },
+        pushSetting: { upsert: jest.fn(), findUnique: jest.fn() },
         notification: { create: jest.fn() },
     };
 
@@ -599,5 +599,152 @@ describe('PostsService - addPost', () => {
                 }),
             });
         }, 15000);
+
+        /* eslint-disable @typescript-eslint/no-unsafe-assignment */
+        describe('thông báo kết quả chấm (BUG-07)', () => {
+            const savedPollInterval = process.env.POSE_GRADING_POLL_INTERVAL_MS;
+            beforeAll(() => {
+                process.env.POSE_GRADING_POLL_INTERVAL_MS = '5';
+            });
+            afterAll(() => {
+                if (savedPollInterval === undefined) {
+                    delete process.env.POSE_GRADING_POLL_INTERVAL_MS;
+                } else {
+                    process.env.POSE_GRADING_POLL_INTERVAL_MS = savedPollInterval;
+                }
+            });
+            const videoOn = { notificationOn: 1, video: 1 };
+            const videoOff = { notificationOn: 1, video: 0 };
+
+            const studentPost = (rightVideo: string | null) => ({
+                id: 'student-post-id',
+                exerciseId: 'teacher-exercise-id',
+                leftVideo: 'http://localhost:3000/it4788/videos/vid_student_left/stream',
+                rightVideo,
+                ownerId: 'student-id',
+            });
+            const teacherPost = {
+                id: 'teacher-exercise-id',
+                leftVideo: 'http://localhost:3000/it4788/videos/vid_teacher_left/stream',
+                rightVideo: null,
+                ownerId: 'teacher-id',
+            };
+            const stored = (type: string) => ({
+                id: 'notif-1',
+                type,
+                objectId: 'student-post-id',
+                title: 'tiêu đề',
+                avatar: null,
+                groupType: 1,
+                createdAt: new Date('2026-12-20T10:00:00.000Z'),
+            });
+
+            const mockSuccessfulGrading = () => {
+                const mockFetch = jest.fn();
+                mockFetch.mockResolvedValueOnce({
+                    ok: true,
+                    json: () => Promise.resolve({ job_id: 'job-left', status: 'queued' }),
+                } as Response);
+                mockFetch.mockResolvedValueOnce({
+                    ok: true,
+                    json: () =>
+                        Promise.resolve({
+                            status: 'success',
+                            job_output: { score: 70, raw_distance: 0.3 },
+                        }),
+                } as Response);
+                global.fetch = mockFetch;
+            };
+
+            it('chấm xong (DONE): báo cho chủ bài nộp theo cài đặt video', async () => {
+                mockPrisma.post.findUnique
+                    .mockResolvedValueOnce(studentPost(null))
+                    .mockResolvedValueOnce(teacherPost);
+                mockSuccessfulGrading();
+                mockPrisma.pushSetting.findUnique.mockResolvedValue(videoOn);
+                mockPrisma.notification.create.mockResolvedValue(stored('post_graded'));
+
+                await service.triggerPoseGrading('student-post-id');
+
+                expect(mockPrisma.notification.create).toHaveBeenCalledWith({
+                    data: expect.objectContaining({
+                        userId: 'student-id',
+                        type: 'post_graded',
+                        objectId: 'student-post-id',
+                    }),
+                });
+                expect(mockEventsGateway.sendPushNotification).toHaveBeenCalledWith(
+                    'student-id',
+                    expect.objectContaining({ type: 'post_graded', object_id: 'student-post-id' }),
+                );
+            }, 15000);
+
+            it('chủ bài tắt thông báo video: vẫn chấm xong nhưng không tạo thông báo', async () => {
+                mockPrisma.post.findUnique
+                    .mockResolvedValueOnce(studentPost(null))
+                    .mockResolvedValueOnce(teacherPost);
+                mockSuccessfulGrading();
+                mockPrisma.pushSetting.findUnique.mockResolvedValue(videoOff);
+
+                await service.triggerPoseGrading('student-post-id');
+
+                expect(mockPrisma.post.update).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        data: expect.objectContaining({ gradingStatus: 'DONE' }),
+                    }),
+                );
+                expect(mockPrisma.notification.create).not.toHaveBeenCalled();
+                expect(mockEventsGateway.sendPushNotification).not.toHaveBeenCalled();
+            }, 15000);
+
+            it('tạo thông báo lỗi không làm hỏng việc chấm (DONE vẫn được lưu)', async () => {
+                mockPrisma.post.findUnique
+                    .mockResolvedValueOnce(studentPost(null))
+                    .mockResolvedValueOnce(teacherPost);
+                mockSuccessfulGrading();
+                mockPrisma.pushSetting.findUnique.mockResolvedValue(videoOn);
+                mockPrisma.notification.create.mockRejectedValue(new Error('db down'));
+
+                await expect(
+                    service.triggerPoseGrading('student-post-id'),
+                ).resolves.toBeUndefined();
+
+                expect(mockPrisma.post.update).toHaveBeenCalledTimes(1);
+                expect(mockPrisma.post.update).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        data: expect.objectContaining({ gradingStatus: 'DONE' }),
+                    }),
+                );
+                expect(mockPrisma.post.update).not.toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        data: expect.objectContaining({ gradingStatus: 'FAILED' }),
+                    }),
+                );
+            }, 15000);
+
+            it('chấm lỗi (FAILED): báo cho chủ bài nộp', async () => {
+                mockPrisma.post.findUnique
+                    .mockResolvedValueOnce(studentPost(null))
+                    .mockResolvedValueOnce({ ...teacherPost, leftVideo: null });
+                mockPrisma.post.update.mockResolvedValueOnce({
+                    id: 'student-post-id',
+                    ownerId: 'student-id',
+                });
+                mockPrisma.pushSetting.findUnique.mockResolvedValue(videoOn);
+                mockPrisma.notification.create.mockResolvedValue(stored('post_grading_failed'));
+
+                await service.triggerPoseGrading('student-post-id');
+
+                expect(mockPrisma.notification.create).toHaveBeenCalledWith({
+                    data: expect.objectContaining({
+                        userId: 'student-id',
+                        type: 'post_grading_failed',
+                        objectId: 'student-post-id',
+                    }),
+                });
+                expect(mockEventsGateway.sendPushNotification).toHaveBeenCalledTimes(1);
+            });
+        });
+        /* eslint-enable @typescript-eslint/no-unsafe-assignment */
     });
 });

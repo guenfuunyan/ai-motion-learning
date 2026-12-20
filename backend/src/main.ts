@@ -6,6 +6,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module.ts';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.ts';
+import { corsOrigin } from './common/cors.ts';
 
 process.on('uncaughtExceptionMonitor', (_error, origin) => {
     try {
@@ -36,7 +37,7 @@ async function bootstrap() {
         }),
     );
     app.useGlobalFilters(new HttpExceptionFilter());
-    app.enableCors();
+    app.enableCors({ origin: corsOrigin });
     app.setGlobalPrefix('it4788');
 
     const port = process.env.PORT ?? 3000;

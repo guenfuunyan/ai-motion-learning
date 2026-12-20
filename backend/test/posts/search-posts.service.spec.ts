@@ -64,6 +64,7 @@ describe('PostsService - searchPosts', () => {
                         },
                         searchHistory: {
                             create: jest.fn(),
+                            findFirst: jest.fn(),
                         },
                     },
                 },
@@ -84,7 +85,65 @@ describe('PostsService - searchPosts', () => {
         jest.spyOn(prisma.block, 'findMany').mockResolvedValue([]);
         jest.spyOn(prisma.block, 'findFirst').mockResolvedValue(null);
         jest.spyOn(prisma.searchHistory, 'create').mockResolvedValue({} as any);
+        jest.spyOn(prisma.searchHistory, 'findFirst').mockResolvedValue(null);
         jest.spyOn(prisma.user, 'findMany').mockResolvedValue([]);
+    });
+
+    describe('search history (BUG-13)', () => {
+        beforeEach(() => {
+            jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(userA as unknown as User);
+            jest.spyOn(prisma.post, 'findMany').mockResolvedValue([
+                makePost('post1', userB.id, 'yoga'),
+            ] as unknown as Post[]);
+        });
+
+        it('saves #hashtag searches too', async () => {
+            await service.searchPosts(
+                mockToken,
+                '#yoga',
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                '0',
+                '10',
+            );
+            // eslint-disable-next-line @typescript-eslint/unbound-method
+            expect(prisma.searchHistory.create).toHaveBeenCalledWith({
+                data: expect.objectContaining({ keyword: '#yoga' }),
+            });
+        });
+
+        it('does not add a row for the "load more" pages', async () => {
+            await service.searchPosts(
+                mockToken,
+                'yoga',
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                '10',
+                '10',
+            );
+            // eslint-disable-next-line @typescript-eslint/unbound-method
+            expect(prisma.searchHistory.create).not.toHaveBeenCalled();
+        });
+
+        it('does not add a duplicate row for the same search within seconds', async () => {
+            jest.spyOn(prisma.searchHistory, 'findFirst').mockResolvedValue({ id: 'h1' } as any);
+            await service.searchPosts(
+                mockToken,
+                'yoga',
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                '0',
+                '10',
+            );
+            // eslint-disable-next-line @typescript-eslint/unbound-method
+            expect(prisma.searchHistory.create).not.toHaveBeenCalled();
+        });
     });
 
     it('[TC1] should return posts when parameters are valid', async () => {

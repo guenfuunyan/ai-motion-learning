@@ -32,8 +32,10 @@ describe('GradingService', () => {
         block: { findFirst: jest.fn() },
         enrollment: { findUnique: jest.fn() },
         comment: { create: jest.fn(), deleteMany: jest.fn() },
+        pushSetting: { findUnique: jest.fn(), upsert: jest.fn() },
+        notification: { create: jest.fn() },
     };
-    const events = { sendToUser: jest.fn() };
+    const events = { sendToUser: jest.fn(), sendPushNotification: jest.fn() };
     const media = { getProxiedUrl: jest.fn((url: string) => `proxied:${url}`) };
 
     const code = async (promise: Promise<unknown>): Promise<ResponseCode> => {
@@ -312,6 +314,109 @@ describe('GradingService', () => {
             });
             expect(prisma.comment.create).not.toHaveBeenCalled();
         });
+
+        /* eslint-disable @typescript-eslint/no-unsafe-assignment */
+        describe('thông báo kết quả chấm (BUG-07)', () => {
+            const createdAt = new Date('2026-12-20T10:00:00.000Z');
+            const stored = (type: string, title: string) => ({
+                id: 'n1',
+                type,
+                objectId: 'p1',
+                title,
+                avatar: null,
+                groupType: 1,
+                createdAt,
+            });
+
+            it('chấm xong: tạo thông báo cho chủ bài và đẩy qua socket', async () => {
+                prisma.pushSetting.findUnique.mockResolvedValue({ notificationOn: 1, video: 1 });
+                prisma.notification.create.mockResolvedValue(
+                    stored('post_graded', 'Bài nộp của bạn đã được chấm điểm'),
+                );
+
+                const result = await service.submitGradingResult('st', 'p1', { score: '80' });
+
+                expect(result.grading_status).toBe('DONE');
+                expect(prisma.notification.create).toHaveBeenCalledWith({
+                    data: {
+                        userId: 'student-id',
+                        type: 'post_graded',
+                        objectId: 'p1',
+                        title: 'Bài nộp của bạn đã được chấm điểm',
+                        groupType: 1,
+                        isRead: false,
+                    },
+                });
+                expect(events.sendPushNotification).toHaveBeenCalledWith(
+                    'student-id',
+                    expect.objectContaining({
+                        type: 'post_graded',
+                        object_id: 'p1',
+                        notificationId: 'n1',
+                        read: '0',
+                    }),
+                );
+            });
+
+            it('chấm lỗi (status=failed): tạo thông báo lỗi cho chủ bài', async () => {
+                prisma.pushSetting.findUnique.mockResolvedValue({ notificationOn: 1, video: 1 });
+                prisma.notification.create.mockResolvedValue(
+                    stored('post_grading_failed', 'Chấm điểm bài nộp của bạn không thành công'),
+                );
+
+                await service.submitGradingResult('st', 'p1', { status: 'failed', error: 'lỗi' });
+
+                expect(prisma.notification.create).toHaveBeenCalledWith({
+                    data: expect.objectContaining({
+                        userId: 'student-id',
+                        type: 'post_grading_failed',
+                        objectId: 'p1',
+                    }),
+                });
+                expect(events.sendPushNotification).toHaveBeenCalledTimes(1);
+            });
+
+            it.each([
+                ['tắt thông báo video', { notificationOn: 1, video: 0 }],
+                ['tắt toàn bộ thông báo', { notificationOn: 0, video: 1 }],
+            ])('%s: không tạo thông báo nhưng vẫn lưu điểm', async (_name, setting) => {
+                prisma.pushSetting.findUnique.mockResolvedValue(setting);
+
+                const result = await service.submitGradingResult('st', 'p1', { score: '80' });
+
+                expect(result.grading_status).toBe('DONE');
+                expect(prisma.notification.create).not.toHaveBeenCalled();
+                expect(events.sendPushNotification).not.toHaveBeenCalled();
+            });
+
+            it('chưa có cài đặt thông báo thì tạo mặc định (bật) rồi gửi', async () => {
+                prisma.pushSetting.findUnique.mockResolvedValue(null);
+                prisma.pushSetting.upsert.mockResolvedValue({ notificationOn: 1, video: 1 });
+                prisma.notification.create.mockResolvedValue(
+                    stored('post_graded', 'Bài nộp của bạn đã được chấm điểm'),
+                );
+
+                await service.submitGradingResult('st', 'p1', { score: '80' });
+
+                expect(prisma.pushSetting.upsert).toHaveBeenCalledWith({
+                    where: { userId: 'student-id' },
+                    create: { userId: 'student-id' },
+                    update: {},
+                });
+                expect(prisma.notification.create).toHaveBeenCalledTimes(1);
+            });
+
+            it('tạo thông báo lỗi không làm hỏng việc chấm điểm', async () => {
+                prisma.pushSetting.findUnique.mockResolvedValue({ notificationOn: 1, video: 1 });
+                prisma.notification.create.mockRejectedValue(new Error('db down'));
+
+                const result = await service.submitGradingResult('st', 'p1', { score: '80' });
+
+                expect(result).toEqual({ id: 'p1', grading_status: 'DONE', has_result_file: '0' });
+                expect(events.sendPushNotification).not.toHaveBeenCalled();
+            });
+        });
+        /* eslint-enable @typescript-eslint/no-unsafe-assignment */
     });
 
     describe('getGradingResult', () => {

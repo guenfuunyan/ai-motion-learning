@@ -12,6 +12,7 @@ import { EventsGateway, type PostUpdateType } from '../events/events.gateway.ts'
 import { SearchService } from '../search/search.service.ts';
 import 'multer';
 import { GRADING_STATUS, resolveGradingMode } from '../grading/grading-mode.ts';
+import { notifyGradingResult } from '../grading/grading-notification.ts';
 
 // Fixed UUID of the system bot user seeded via migration.
 // This account is the author of all auto-generated score comments.
@@ -30,6 +31,8 @@ function visibleTextComments(viewerId?: string): Prisma.CommentWhereInput {
         } }),
     };
 }
+
+const MAX_COMMENT_LENGTH = 500;
 
 interface PostWithThumbs {
     leftVideoThumb?: string | null;
@@ -735,15 +738,15 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
         count?: string,
         user_id?: string,
     ) {
-        let requester: User | null = null;
-        if (token) {
-            requester = await this.prisma.user.findFirst({ where: { token } });
-            if (!requester) {
-                throw new ApiException(ResponseCode.TOKEN_INVALID, 'Token is invalid');
-            }
-            if (requester.status === 'LOCKED') {
-                throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
-            }
+        if (!token) {
+            throw new ApiException(ResponseCode.TOKEN_INVALID, 'Token is invalid');
+        }
+        const requester = await this.prisma.user.findFirst({ where: { token } });
+        if (!requester) {
+            throw new ApiException(ResponseCode.TOKEN_INVALID, 'Token is invalid');
+        }
+        if (requester.status === 'LOCKED') {
+            throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
         }
 
         const nIndex = index ? parseInt(index, 10) : 0;
@@ -1027,17 +1030,28 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
         // Ứng dụng phải tạo ra xâu chuẩn từ keyword
         const standardizedKeyword = keyword.trim().replace(/\s+/g, ' ').toLowerCase();
 
-        // Save to SearchHistory (unless it's a hashtag)
-        if (standardizedKeyword && !standardizedKeyword.startsWith('#')) {
+        // Lưu lịch sử mỗi lượt tìm một lần (cả #hashtag): bỏ qua trang "tải thêm" và request lặp trong 10 giây (BUG-13)
+        if (standardizedKeyword && (!index || parseInt(index, 10) === 0)) {
             try {
-                await this.prisma.searchHistory.create({
-                    data: {
+                const recent = await this.prisma.searchHistory.findFirst({
+                    where: {
                         userId: requester.id,
                         keyword: standardizedKeyword,
-                        durationMin: duration_min,
-                        durationMax: duration_max,
+                        durationMin: duration_min ?? null,
+                        durationMax: duration_max ?? null,
+                        createdAt: { gte: new Date(Date.now() - 10_000) },
                     },
                 });
+                if (!recent) {
+                    await this.prisma.searchHistory.create({
+                        data: {
+                            userId: requester.id,
+                            keyword: standardizedKeyword,
+                            durationMin: duration_min,
+                            durationMax: duration_max,
+                        },
+                    });
+                }
             } catch (err) {
                 console.error('Failed to save search history:', err);
             }
@@ -1344,6 +1358,14 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
 
         if (hasComment && hasScore) {
             throw new ApiException(ResponseCode.INVALID_PARAMETER_VALUE, 'Invalid parameter value');
+        }
+
+        // Giống giao diện: đếm theo ký tự hiển thị (emoji tính 1).
+        if (hasComment && Array.from(comment.trim()).length > MAX_COMMENT_LENGTH) {
+            throw new ApiException(
+                ResponseCode.INVALID_PARAMETER_VALUE,
+                `Bình luận tối đa ${MAX_COMMENT_LENGTH} ký tự`,
+            );
         }
 
         if (hasScore) {
@@ -1874,6 +1896,12 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
                     gradedAt: new Date(),
                 },
             });
+            await notifyGradingResult(
+                this.prisma,
+                this.eventsGateway,
+                studentPost,
+                GRADING_STATUS.DONE,
+            );
         } catch (error) {
             console.error('[PoseGrade] Failed to complete pose grading:', error);
             await this.failGrading(studentPostId, this.describeGradingError(error));
@@ -1946,8 +1974,9 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
     }
 
     private async failGrading(postId: string, message: string): Promise<void> {
+        let failedPost: Post | undefined;
         try {
-            await this.prisma.post.update({
+            failedPost = await this.prisma.post.update({
                 where: { id: postId },
                 data: { gradingStatus: GRADING_STATUS.FAILED, gradingError: message },
             });
@@ -1956,6 +1985,14 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
             });
         } catch (commentError) {
             console.error('[PoseGrade] Failed to record grading failure:', commentError);
+        }
+        if (failedPost) {
+            await notifyGradingResult(
+                this.prisma,
+                this.eventsGateway,
+                failedPost,
+                GRADING_STATUS.FAILED,
+            );
         }
     }
 

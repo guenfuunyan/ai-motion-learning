@@ -173,6 +173,43 @@ describe('PostsService - setComment', () => {
         expect(mockEventsGateway.publishPostUpdate).not.toHaveBeenCalled();
     });
 
+    describe('[BUG-11] giới hạn độ dài bình luận (500 ký tự)', () => {
+        beforeEach(() => {
+            mockPrisma.user.findFirst.mockResolvedValue(mockActiveUser);
+            mockPrisma.post.findUnique.mockResolvedValue(mockPost);
+            mockPrisma.block.findFirst.mockResolvedValue(null);
+            mockPrisma.block.findMany.mockResolvedValue([]);
+            mockPrisma.comment.create.mockResolvedValue(mockMyComment);
+            mockPrisma.comment.findMany.mockResolvedValue([mockMyComment]);
+        });
+
+        it('501 ký tự bị từ chối INVALID_PARAMETER_VALUE và không ghi gì', async () => {
+            const call = service.setComment('valid-token', 'post-1', 0, 20, 'a'.repeat(501));
+            await expect(call).rejects.toMatchObject({
+                code: ResponseCode.INVALID_PARAMETER_VALUE,
+                message: 'Bình luận tối đa 500 ký tự',
+            });
+            expect(mockPrisma.comment.create).not.toHaveBeenCalled();
+            expect(mockEventsGateway.publishPostUpdate).not.toHaveBeenCalled();
+        });
+
+        it('đúng 500 ký tự được chấp nhận', async () => {
+            await expect(
+                service.setComment('valid-token', 'post-1', 0, 20, 'a'.repeat(500)),
+            ).resolves.toBeDefined();
+            expect(mockPrisma.comment.create).toHaveBeenCalledTimes(1);
+        });
+
+        it('khoảng trắng hai đầu không tính; emoji tính 1 ký tự như giao diện', async () => {
+            await expect(
+                service.setComment('valid-token', 'post-1', 0, 20, `  ${'😀'.repeat(500)}  `),
+            ).resolves.toBeDefined();
+            await expect(
+                service.setComment('valid-token', 'post-1', 0, 20, '😀'.repeat(501)),
+            ).rejects.toMatchObject({ code: ResponseCode.INVALID_PARAMETER_VALUE });
+        });
+    });
+
     it('rolls back an ordinary comment when reading the response fails and emits nothing', async () => {
         mockPrisma.user.findFirst.mockResolvedValue(mockActiveUser);
         mockPrisma.post.findUnique.mockResolvedValue(mockPost);

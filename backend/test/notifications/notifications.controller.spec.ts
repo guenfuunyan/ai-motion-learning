@@ -20,6 +20,7 @@ const mockUser: User = {
     height: null,
     status: UserStatus.ACTIVE,
     online: false,
+    verified: true,
     createdAt: new Date(),
     updatedAt: new Date(),
 };

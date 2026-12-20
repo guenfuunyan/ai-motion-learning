@@ -124,7 +124,7 @@ export class ProfileService {
             if (!usernameRegex.test(normalizedUsername)) {
                 throw new ApiException(
                     ResponseCode.INVALID_PARAMETER_VALUE,
-                    'Username can only contain letters and underscores, must start with a letter or underscore',
+                    'Tên người dùng chỉ được gồm chữ cái không dấu và dấu gạch dưới (_), không có khoảng trắng hay chữ số',
                 );
             }
             if (normalizedUsername.length > 50) {

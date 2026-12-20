@@ -16,12 +16,13 @@ import { ConversationsService } from '../conversations/conversations.service.ts'
 import { UserStatus } from '../enums/users.enum.ts';
 import fetch from 'node-fetch';
 import { SYSTEM_BOT_USER_ID } from '../common/constants/system-bot.ts';
+import { corsOrigin } from '../common/cors.ts';
 
 export type PostUpdateType = 'like' | 'comment';
 
 @WebSocketGateway({
     cors: {
-        origin: '*',
+        origin: corsOrigin,
     },
 })
 export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {

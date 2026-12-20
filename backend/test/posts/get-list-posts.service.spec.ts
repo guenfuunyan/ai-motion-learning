@@ -124,6 +124,20 @@ describe('PostsService - getListPosts', () => {
         }
     });
 
+    // BUG-09: khách không có token không được xem danh sách bài (kể cả bài nộp của học viên)
+    it.each([undefined, ''])(
+        '[BUG-09] token %p bị từ chối TOKEN_INVALID và không đọc bài viết',
+        async (token) => {
+            const findFirst = jest.spyOn(prisma.user, 'findFirst');
+            const findMany = jest.spyOn(prisma.post, 'findMany');
+
+            const call = () => service.getListPosts(token, '0', '0', '0', '10');
+            await expect(call()).rejects.toMatchObject({ code: ResponseCode.TOKEN_INVALID });
+            expect(findFirst).not.toHaveBeenCalled();
+            expect(findMany).not.toHaveBeenCalled();
+        },
+    );
+
     // Test Case 3: Không còn bài viết nào
     it('[TC3] should throw ApiException (NO_DATA) when no posts found', async () => {
         const mockUser = { id: 'user1', token: 'valid_token', status: 'ACTIVE' };

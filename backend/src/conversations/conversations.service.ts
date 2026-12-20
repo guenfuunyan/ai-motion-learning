@@ -1,11 +1,14 @@
 import { Injectable, Inject, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.ts';
-import { User, Conversation, Prisma } from '@prisma/client';
+import { User, Conversation, Message, Prisma } from '@prisma/client';
 import { EventsGateway } from '../events/events.gateway.ts';
 import { UserStatus } from '../enums/users.enum.ts';
 import { IConversationQuery, IConversationCommand } from './conversations.interfaces.ts';
 import { ApiException } from '../common/exceptions/api.exception.ts';
 import { ResponseCode } from '../enums/response-code.enum.ts';
+
+// Thông báo "đã gửi tin nhắn" được tạo ngay sau khi lưu tin; quá khoảng này thì không coi là của tin đó.
+const MESSAGE_NOTIFICATION_WINDOW_MS = 10_000;
 
 @Injectable()
 export class ConversationsService implements IConversationQuery, IConversationCommand {
@@ -214,7 +217,9 @@ export class ConversationsService implements IConversationQuery, IConversationCo
             data: { isDeleted: true, content: '' },
         });
 
-        this.eventsGateway.emitDeleteMessage(receiverId, {
+        await this.removeMessageNotification(message);
+
+        const payload = {
             sender: {
                 id: user.id,
                 name: user.username ?? '',
@@ -228,9 +233,52 @@ export class ConversationsService implements IConversationQuery, IConversationCo
             message_id: messageId,
             content: '',
             created: message.createdAt.toISOString(),
-        });
+        };
+        this.eventsGateway.emitDeleteMessage(receiverId, payload);
+        // Người xóa cũng nhận sự kiện để các tab/thiết bị của họ tải lại "tin cuối" của danh sách hội thoại.
+        this.eventsGateway.emitDeleteMessage(user.id, payload);
 
         return {};
+    }
+
+    /**
+     * Thông báo tin nhắn không lưu id tin nên tìm theo thời điểm: thông báo đầu tiên của người gửi trong
+     * hội thoại, tạo từ lúc lưu tin đến trước tin kế tiếp của cùng người gửi. Lỗi ở đây không làm hỏng việc xóa tin.
+     */
+    private async removeMessageNotification(message: Message): Promise<void> {
+        try {
+            const next = await this.prisma.message.findFirst({
+                where: {
+                    conversationId: message.conversationId,
+                    senderId: message.senderId,
+                    createdAt: { gt: message.createdAt },
+                },
+                orderBy: { createdAt: 'asc' },
+                select: { createdAt: true },
+            });
+            const windowEnd = new Date(
+                message.createdAt.getTime() + MESSAGE_NOTIFICATION_WINDOW_MS,
+            );
+            const notification = await this.prisma.notification.findFirst({
+                where: {
+                    userId: message.receiverId,
+                    actorId: message.senderId,
+                    type: 'message',
+                    objectId: message.conversationId,
+                    createdAt: {
+                        gte: message.createdAt,
+                        lt: next && next.createdAt < windowEnd ? next.createdAt : windowEnd,
+                    },
+                },
+                orderBy: { createdAt: 'asc' },
+                select: { id: true },
+            });
+            if (notification) {
+                await this.prisma.notification.delete({ where: { id: notification.id } });
+            }
+        } catch (error) {
+            console.error('Lỗi khi xóa thông báo của tin nhắn đã xóa', error);
+        }
     }
 
     async deleteConversation(user: User, partnerId?: string, conversationId?: string) {
