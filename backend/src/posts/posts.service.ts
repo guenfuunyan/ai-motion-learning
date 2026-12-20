@@ -36,6 +36,18 @@ function visibleTextComments(viewerId?: string): Prisma.CommentWhereInput {
 
 const MAX_COMMENT_LENGTH = 500;
 
+// Sửa/xóa bài: chủ bài, hoặc GV của khóa với bài của HV nộp vào khóa đó (HV luôn có courseId = id GV).
+function canManagePost(
+    post: { ownerId: string; courseId: string | null; isLocked: boolean },
+    user?: { id: string; role: string },
+): boolean {
+    return (
+        !!user &&
+        !post.isLocked &&
+        (post.ownerId === user.id || (user.role === 'GV' && post.courseId === user.id))
+    );
+}
+
 interface PostWithThumbs {
     leftVideoThumb?: string | null;
     rightVideoThumb?: string | null;
@@ -331,11 +343,6 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
             throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
         }
 
-        // 3. Check if user is a teacher (GV)
-        if (user.role !== 'GV') {
-            throw new ApiException(ResponseCode.NOT_ACCESS, 'Only teachers can edit posts');
-        }
-
         // 4. Get the post
         const post = await this.prisma.post.findUnique({
             where: { id: postId },
@@ -345,24 +352,26 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
             throw new ApiException(ResponseCode.POST_NOT_FOUND, 'Post not found');
         }
 
-        // 5. Check if the user owns this post
-        if (post.ownerId !== user.id) {
+        // 5. Chủ bài, hoặc GV của khóa với bài nộp của HV trong khóa mình (HV chỉ sửa bài của mình).
+        if (!canManagePost({ ...post, isLocked: false }, user)) {
             throw new ApiException(ResponseCode.NOT_ACCESS, 'You do not own this post');
         }
         if (post.isLocked) {
             throw new ApiException(ResponseCode.NOT_ACCESS, 'Not access');
         }
 
-        // 6. Logic check: Chỉ được gọi nếu chưa có HV nào nộp bài
+        // 6. Đổi video của bài mẫu đã có HV nộp thì điểm cũ sai theo: chặn. Sửa mô tả thì vẫn được.
         // (A student submission is a Post with exerciseId pointing to this post)
-        const submissionCount = await this.prisma.post.count({
-            where: { exerciseId: postId },
-        });
-        if (submissionCount > 0) {
-            throw new ApiException(
-                ResponseCode.ACTION_DONE_PREVIOUSLY,
-                'Cannot edit post as students have already submitted',
-            );
+        if (video_indices || left_video || right_video) {
+            const submissionCount = await this.prisma.post.count({
+                where: { exerciseId: postId },
+            });
+            if (submissionCount > 0) {
+                throw new ApiException(
+                    ResponseCode.ACTION_DONE_PREVIOUSLY,
+                    'Cannot edit post as students have already submitted',
+                );
+            }
         }
 
         // 7. Parse video_indices to determine which videos to delete
@@ -473,7 +482,10 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
         assertPostWordLimit(described);
         const newContent =
             described !== undefined
-                ? withLeadingTags(described, [courseHashtag(user.id), exerciseHashtag(post.id)])
+                ? withLeadingTags(described, [
+                      courseHashtag(post.courseId ?? post.ownerId),
+                      exerciseHashtag(post.exerciseId ?? post.id),
+                  ])
                 : post.content;
         let uniqueHashtags = post.hashtags || [];
         if (described !== undefined) {
@@ -489,7 +501,7 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
             updatedPost = await this.prisma.post.update({
                 where: {
                     id: postId,
-                    ownerId: user.id,
+                    ownerId: post.ownerId,
                     isLocked: false,
                     content: post.content,
                     hashtags: { equals: post.hashtags },
@@ -518,12 +530,21 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
 
         await this.searchService.indexPost(updatedPost);
 
+        // Bài nộp đổi video thì điểm cũ không còn đúng: chấm lại.
+        const videosChanged = hasLeftVideoToAdd || hasRightVideoToAdd || videosToDelete.length > 0;
+        if (post.exerciseId && videosChanged) {
+            await this.restartGrading(post);
+        }
+
         return {
             id: updatedPost.id,
         };
     }
 
-    async deletePost(postId: string, requester: Pick<User, 'id' | 'phonenumber'>) {
+    async deletePost(
+        postId: string,
+        requester: Pick<User, 'id' | 'phonenumber'> & Partial<Pick<User, 'role'>>,
+    ) {
         const notFound = () => new ApiException(ResponseCode.POST_NOT_FOUND, 'Post not found');
         const isPrismaError = (error: unknown, code: string) =>
             error instanceof Prisma.PrismaClientKnownRequestError && error.code === code;
@@ -539,10 +560,15 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
             throw notFound();
         }
 
-        // Chỉ chủ bài hoặc admin (ADMIN_PHONES) được xóa; GV không phải admin.
+        // Chủ bài, GV của khóa (bài nộp của HV trong khóa mình) hoặc admin (ADMIN_PHONES) được xóa.
         const adminPhones =
             this.configService?.get<string>('ADMIN_PHONES') ?? process.env.ADMIN_PHONES;
-        if (post.ownerId !== requester.id && !isAdminPhone(requester.phonenumber, adminPhones)) {
+        const isCourseTeacher = requester.role === 'GV' && post.courseId === requester.id;
+        if (
+            post.ownerId !== requester.id &&
+            !isCourseTeacher &&
+            !isAdminPhone(requester.phonenumber, adminPhones)
+        ) {
             throw new ApiException(ResponseCode.NOT_ACCESS, 'Not access');
         }
 
@@ -691,6 +717,7 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
                 responseData.exercise_id = post.exerciseId || '';
             }
 
+            responseData.can_edit = canManagePost(post, requester) ? '1' : '0';
             responseData.edited_times = '0';
 
             if (lecturer) {
@@ -939,7 +966,7 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
                         isBlocked = !!blockRelationship;
                     }
 
-                    const canEdit = viewerId ? post.ownerId === viewerId && !post.isLocked : false;
+                    const canEdit = canManagePost(post, requester);
                     const canComment = !post.isLocked;
 
                     return {
@@ -1184,7 +1211,7 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
                     });
                     const isBlocked = !!blockRelationship;
 
-                    const canEdit = post.ownerId === requester.id && !post.isLocked;
+                    const canEdit = canManagePost(post, requester);
                     const canComment = !post.isLocked;
 
                     return {
@@ -2037,6 +2064,12 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
             throw new ApiException(ResponseCode.NOT_ACCESS, 'Permission denied');
         }
 
+        await this.restartGrading(post);
+        return {};
+    }
+
+    private async restartGrading(post: Pick<Post, 'id' | 'ownerId' | 'exerciseId'>) {
+        const postId = post.id;
         // Delete all existing system bot comments on this post
         await this.prisma.comment.deleteMany({
             where: {
@@ -2074,8 +2107,6 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
                 exercise_id: post.exerciseId ?? '',
             });
         }
-
-        return {};
     }
 
     async getListReports(token: string, indexStr: string, countStr: string) {

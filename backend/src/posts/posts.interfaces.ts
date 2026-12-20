@@ -20,6 +20,7 @@ export interface PostResponse {
     video?: { url: string; thumb: string }[];
     author?: Author;
     exercise_id?: string;
+    can_edit?: string;
     edited_times?: string;
     lecturer?: { id: string; name: string; avatar: string };
     time_series_poses?: any[];

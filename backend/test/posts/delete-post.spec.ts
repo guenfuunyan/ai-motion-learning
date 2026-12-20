@@ -177,7 +177,26 @@ describe('DELETE /delete_post/:id', () => {
         expectDeleted(await del(POST_ID, ADMIN.token));
     });
 
-    it('GV khac khong phai admin -> 1009, khong xoa (GV khong xoa bai nguoi khac)', async () => {
+    it('GV cua khoa xoa duoc bai nop cua HV trong khoa minh', async () => {
+        prisma.post.findUnique.mockResolvedValue({ ...POST, courseId: OTHER_TEACHER.id });
+        expectDeleted(await del(POST_ID, OTHER_TEACHER.token));
+    });
+
+    it('GV cua khoa khac -> 1009, khong xoa', async () => {
+        prisma.post.findUnique.mockResolvedValue({ ...POST, courseId: '77777777-7777-4777-8777-777777777777' });
+        const res = await del(POST_ID, OTHER_TEACHER.token);
+        expect(res.body.code).toBe('1009');
+        expectNothingDeleted();
+    });
+
+    it('HV khong duoc xem la GV cua khoa du courseId trung id minh -> 1009', async () => {
+        prisma.post.findUnique.mockResolvedValue({ ...POST, courseId: OTHER_STUDENT.id });
+        const res = await del(POST_ID, OTHER_STUDENT.token);
+        expect(res.body.code).toBe('1009');
+        expectNothingDeleted();
+    });
+
+    it('GV khac khong phai admin va khong phai GV cua khoa -> 1009, khong xoa', async () => {
         const res = await del(POST_ID, OTHER_TEACHER.token);
         expect(res.body.code).toBe('1009');
         expectNothingDeleted();
