@@ -23,6 +23,8 @@ export interface PostResponse {
     edited_times?: string;
     lecturer?: { id: string; name: string; avatar: string };
     time_series_poses?: any[];
+    grading_status?: string;
+    grading_error?: string;
 }
 
 export interface IPostQuery {

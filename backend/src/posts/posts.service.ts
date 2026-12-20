@@ -1,4 +1,4 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma, Post, User } from '@prisma/client';
 import { ResponseCode } from '../enums/response-code.enum';
@@ -37,7 +37,7 @@ interface PostWithThumbs {
 }
 
 @Injectable()
-export class PostsService implements IPostQuery, IPostCommand {
+export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
     private readonly logger = new Logger(PostsService.name);
     constructor(
         private prisma: PrismaService,
@@ -676,6 +676,14 @@ export class PostsService implements IPostQuery, IPostCommand {
 
             if (lecturer) {
                 responseData.lecturer = lecturer;
+            }
+
+            // Bài nộp: cho giao diện biết đang chấm, đã chấm hay lỗi (kèm lý do)
+            if (post.exerciseId) {
+                responseData.grading_status = post.gradingStatus;
+                if (post.gradingError) {
+                    responseData.grading_error = post.gradingError;
+                }
             }
 
             // Time series poses logic (if student viewing a teacher's post)
@@ -1868,10 +1876,72 @@ export class PostsService implements IPostQuery, IPostCommand {
             });
         } catch (error) {
             console.error('[PoseGrade] Failed to complete pose grading:', error);
-            await this.failGrading(
-                studentPostId,
-                'Hệ thống chấm điểm tạm thời không khả dụng. Vui lòng thử lại sau.',
-            );
+            await this.failGrading(studentPostId, this.describeGradingError(error));
+        }
+    }
+
+    /** Biến lỗi kỹ thuật thành một câu tiếng Việt cho người dùng, không lộ đường dẫn nội bộ. */
+    private describeGradingError(error: unknown): string {
+        const raw = error instanceof Error ? error.message : String(error);
+        const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : '';
+        const text = raw.split('\n')[0];
+        if (/fetch failed|ECONNREFUSED|ECONNRESET|ENOTFOUND/i.test(`${raw} ${cause}`)) {
+            return 'Không kết nối được máy chủ chấm điểm. Hãy kiểm tra media server đang chạy rồi chấm lại.';
+        }
+        if (/timed out|did not finish within|timeout/i.test(text)) {
+            return 'Chấm điểm quá thời gian chờ. Hãy chấm lại hoặc dùng video ngắn hơn.';
+        }
+        if (/Server restarted before/i.test(text)) {
+            return 'Máy chủ chấm điểm khởi động lại giữa chừng. Hãy chấm lại.';
+        }
+        const personMiss = /Could not detect a person clearly in the (\w+) video/i.exec(text);
+        if (personMiss) {
+            const whose = personMiss[1] === 'reference' ? 'mẫu' : 'của bạn';
+            return `Không nhận diện rõ người trong video ${whose}. Hãy quay đủ toàn thân, đủ sáng, rồi nộp lại.`;
+        }
+        if (
+            /Too few usable frames|no readable frames|Cannot open the video|iio\.improps|pyav|moov atom|Invalid data/i.test(
+                raw,
+            )
+        ) {
+            return 'Video không đọc được hoặc quá ít khung hình dùng được. Hãy quay lại video khác.';
+        }
+        if (/GVHMR runner failed/i.test(text)) {
+            return 'Máy chủ chấm điểm 3D gặp lỗi khi xử lý video. Hãy chấm lại; nếu vẫn lỗi hãy dùng video khác.';
+        }
+        // shortcut: lỗi lạ thì chỉ cắt đường dẫn và độ dài, không dịch; thêm mẫu ở trên khi gặp lỗi mới
+        const clean = text
+            .replace(/[A-Za-z]:\\[^\s'"]*/g, '[đường dẫn]')
+            .replace(/\/(?:home|mnt|usr|tmp|var)\/[^\s'"]*/g, '[đường dẫn]')
+            .slice(0, 160);
+        return `Chấm điểm thất bại: ${clean}`;
+    }
+
+    /**
+     * Backend khởi động lại thì vòng hỏi kết quả của các bài đang chấm đã mất.
+     * Bài nộp chuyển FAILED để giáo viên bấm "Chấm lại"; bài mẫu của GV không bao giờ có điểm nên về NONE.
+     */
+    async onModuleInit(): Promise<void> {
+        try {
+            const stuck = await this.prisma.post.findMany({
+                where: { gradingStatus: GRADING_STATUS.GRADING },
+                select: { id: true, exerciseId: true },
+            });
+            for (const post of stuck) {
+                if (post.exerciseId) {
+                    await this.failGrading(
+                        post.id,
+                        'Hệ thống khởi động lại khi đang chấm. Giáo viên hãy bấm "Chấm lại".',
+                    );
+                } else {
+                    await this.prisma.post.update({
+                        where: { id: post.id },
+                        data: { gradingStatus: GRADING_STATUS.NONE, gradingError: null },
+                    });
+                }
+            }
+        } catch (error) {
+            console.error('[PoseGrade] Could not recover posts stuck in GRADING:', error);
         }
     }
 
