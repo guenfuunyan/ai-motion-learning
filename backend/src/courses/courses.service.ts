@@ -6,6 +6,9 @@ import { ApiException } from '../common/exceptions/api.exception.ts';
 import { MediaService } from '../posts/media.service.ts';
 import { EventsGateway } from '../events/events.gateway.ts';
 
+// Đề tài: một khóa học chứa tối đa 500 HV.
+export const MAX_STUDENTS_PER_COURSE = 500;
+
 @Injectable()
 export class CoursesService implements ICourseQuery {
     constructor(
@@ -13,6 +16,17 @@ export class CoursesService implements ICourseQuery {
         private mediaService: MediaService,
         private eventsGateway: EventsGateway,
     ) {}
+
+    // shortcut: đếm cả HV đã ghi danh rồi, nên duyệt lại một yêu cầu cũ khi khóa đã đầy cũng bị từ chối (hiếm, vô hại).
+    private async assertCourseHasRoom(teacherId: string) {
+        const total = await this.prisma.enrollment.count({ where: { teacherId } });
+        if (total >= MAX_STUDENTS_PER_COURSE) {
+            throw new ApiException(
+                ResponseCode.NOT_ACCESS,
+                `Khóa học đã đủ ${MAX_STUDENTS_PER_COURSE} học viên`,
+            );
+        }
+    }
 
     async setApproveEnrollment(token: string, user_id: string, is_accept: string) {
         const requester = await this.prisma.user.findFirst({ where: { token } });
@@ -60,6 +74,7 @@ export class CoursesService implements ICourseQuery {
         }
 
         if (is_accept === '1') {
+            await this.assertCourseHasRoom(requester.id);
             await this.prisma.$transaction(async (tx) => {
                 // Đã ghi danh từ trước thì vẫn coi là duyệt xong và xóa yêu cầu, không báo lỗi DB
                 await tx.enrollment.createMany({
@@ -361,6 +376,7 @@ export class CoursesService implements ICourseQuery {
                     : 'Bạn đã gửi yêu cầu ghi danh trước đó',
             );
         }
+        await this.assertCourseHasRoom(course_id);
 
         const request = await this.prisma.enrollmentRequest.create({
             data: {

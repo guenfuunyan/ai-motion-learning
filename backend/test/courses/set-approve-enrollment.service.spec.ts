@@ -16,6 +16,7 @@ const mockPrisma = {
     user: {
         findFirst: jest.fn(),
     },
+    enrollment: { count: jest.fn() },
     enrollmentRequest: {
         findFirst: jest.fn(),
         delete: jest.fn(),
@@ -55,6 +56,7 @@ describe('CoursesService - setApproveEnrollment', () => {
 
         service = module.get<CoursesService>(CoursesService);
         jest.clearAllMocks();
+        mockPrisma.enrollment.count.mockResolvedValue(0);
 
         // eslint-disable-next-line @typescript-eslint/no-unsafe-return
         mockPrisma.$transaction.mockImplementation((cb: (tx: any) => any) => cb(mockTx));
@@ -82,6 +84,17 @@ describe('CoursesService - setApproveEnrollment', () => {
         expect(mockTx.enrollmentRequest.delete).toHaveBeenCalledWith({
             where: { id: 'req-1' },
         });
+    });
+
+    it('[500 HV] Khóa học đã đủ 500 học viên → NOT_ACCESS, không tạo Enrollment', async () => {
+        mockPrisma.user.findFirst.mockResolvedValue(mockGV);
+        mockPrisma.enrollmentRequest.findFirst.mockResolvedValue(makeRequest());
+        mockPrisma.enrollment.count.mockResolvedValue(500);
+
+        await expect(service.setApproveEnrollment('gv-token', 'hv-1', '1')).rejects.toMatchObject({
+            code: ResponseCode.NOT_ACCESS,
+        });
+        expect(mockTx.enrollment.createMany).not.toHaveBeenCalled();
     });
 
     it('[TC1-reject] Từ chối thành công → returns {}, chỉ xoá Request (không tạo Enrollment)', async () => {
