@@ -351,7 +351,7 @@ describe('AuthService', () => {
             ...mockUser,
             id: '00000000-0000-0000-0000-000000000001',
         });
-        await expect(service.login({ phonenumber: mockUser.phonenumber, password: mockUser.password }))
+        await expect(service.login({ phonenumber: mockUser.phonenumber, password: mockUser.password, devtoken: 'dev-tok' }))
             .rejects.toMatchObject({ code: ResponseCode.NOT_ACCESS });
         await expect(service.getVerifyCode(mockUser.phonenumber))
             .rejects.toMatchObject({ code: ResponseCode.NOT_ACCESS });
