@@ -6,6 +6,7 @@ import { VerificationService } from '../../src/auth/verification.service.ts';
 import { ResponseCode } from '../../src/enums/response-code.enum.ts';
 import { UserStatus, UserRole } from '@prisma/client';
 import { ApiException } from '../../src/common/exceptions/api.exception.ts';
+import { EventsGateway } from '../../src/events/events.gateway.ts';
 
 const mockUser = {
     id: 'user-1',
@@ -29,6 +30,7 @@ describe('AuthService', () => {
     let service: AuthService;
     let usersService: jest.Mocked<UsersService>;
     let verificationService: jest.Mocked<VerificationService>;
+    const eventsGateway = { notifyLoggedInElsewhere: jest.fn() };
 
     beforeEach(async () => {
         const module: TestingModule = await Test.createTestingModule({
@@ -45,6 +47,7 @@ describe('AuthService', () => {
                         update: jest.fn(),
                     },
                 },
+                { provide: EventsGateway, useValue: eventsGateway },
                 {
                     provide: TokenService,
                     useValue: {
@@ -203,6 +206,20 @@ describe('AuthService', () => {
             });
             // eslint-disable-next-line @typescript-eslint/unbound-method
             expect(usersService.updateToken).toHaveBeenCalledWith(mockUser.id, 'mock-token', true);
+        });
+
+        it('đăng nhập khi tài khoản đang có phiên ở máy khác → báo máy cũ qua socket với token mới', async () => {
+            eventsGateway.notifyLoggedInElsewhere.mockClear();
+            usersService.findByPhonenumber.mockResolvedValue({ ...mockUser, token: 'old-token' });
+            await service.login({ phonenumber: '0901234567', password: 'password123', devtoken: 'dev-tok' });
+            expect(eventsGateway.notifyLoggedInElsewhere).toHaveBeenCalledWith(mockUser.id, 'mock-token');
+        });
+
+        it('đăng nhập lần đầu (chưa có phiên) → không báo gì', async () => {
+            eventsGateway.notifyLoggedInElsewhere.mockClear();
+            usersService.findByPhonenumber.mockResolvedValue({ ...mockUser, token: null });
+            await service.login({ phonenumber: '0901234567', password: 'password123', devtoken: 'dev-tok' });
+            expect(eventsGateway.notifyLoggedInElsewhere).not.toHaveBeenCalled();
         });
 
         it('rejects an unverified account with USER_NOT_VALIDATED and issues no token', async () => {

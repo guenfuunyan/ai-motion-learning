@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { SignupDto, LoginDto, CheckVerifyCodeDto, ChangeInfoAfterSignupDto } from './auth.dto.ts';
 import { ResponseCode } from '../enums/response-code.enum.ts';
 import { UserStatus } from '@prisma/client';
@@ -9,6 +9,7 @@ import { IAuthActions, IVerificationActions } from './auth.interfaces.ts';
 import { ApiException } from '../common/exceptions/api.exception.ts';
 import { SYSTEM_BOT_USER_ID } from '../common/constants/system-bot.ts';
 import { isLegacyPassword, verifyPassword } from '../common/password.ts';
+import { EventsGateway } from '../events/events.gateway.ts';
 
 @Injectable()
 export class AuthService implements IAuthActions, IVerificationActions {
@@ -16,6 +17,7 @@ export class AuthService implements IAuthActions, IVerificationActions {
         private readonly usersService: UsersService,
         private readonly tokenService: TokenService,
         private readonly verificationService: VerificationService,
+        @Optional() private readonly eventsGateway?: EventsGateway,
     ) {}
 
     async signup(dto: SignupDto) {
@@ -87,8 +89,12 @@ export class AuthService implements IAuthActions, IVerificationActions {
             }
         }
 
+        const hadSession = !!user.token;
         const token = this.tokenService.generateToken();
         await this.usersService.updateToken(user.id, token, true);
+        if (hadSession) {
+            this.eventsGateway?.notifyLoggedInElsewhere(user.id, token);
+        }
 
         return {
             id: user.id,

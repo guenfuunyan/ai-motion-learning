@@ -2,6 +2,7 @@ type Signal =
     | 'onmessage'
     | 'deletemessage'
     | 'push_notification'
+    | 'logged_in_elsewhere'
     | 'connected'
     | 'reconnected'
     | 'disconnected';

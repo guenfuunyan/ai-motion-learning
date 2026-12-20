@@ -50,6 +50,11 @@ export function createSocketConnectionFactory(
             onEvent('push_notification');
         });
 
+        // Tài khoản vừa đăng nhập ở máy khác.
+        socket.on('logged_in_elsewhere', () => {
+            onEvent('logged_in_elsewhere');
+        });
+
         socket.on('post_updated', (value: unknown) => {
             if (!value || typeof value !== 'object' || !('postId' in value) || !('type' in value)) return;
             const { postId, type } = value;

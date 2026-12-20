@@ -25,7 +25,8 @@ import { integration } from './integration/registry';
 import type { Role } from './shared/api/types';
 import { isAdmin } from './shared/permissions/permissions';
 import { RoleBadge } from './shared/permissions/RoleBadge';
-import { getEndReason, getSessionRevision, useSession } from './shared/session/session';
+import { clearSession, getEndReason, getSessionRevision, useSession } from './shared/session/session';
+import { useRealtimeEvent } from './features/realtime';
 import { Avatar, Brand, EmptyState, OfflineBanner, ToastViewport } from './shared/ui';
 
 /** Chưa đăng nhập mới vào được. Đăng nhập/xác minh xong thì quay lại trang đã xin (state.from), mặc định về trang chính. */
@@ -74,6 +75,8 @@ function PrivateLayout() {
     useEffect(() => {
         document.querySelector('.rail-nav a.active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }, [pathname]);
+    // Tài khoản được đăng nhập ở máy khác: máy này thoát ngay, không đợi lần gọi API kế tiếp mới biết.
+    useRealtimeEvent('logged_in_elsewhere', () => clearSession('elsewhere'));
     // Hết phiên thì nhớ trang đang mở để đăng nhập lại là quay về đúng chỗ; chủ động đăng xuất thì không.
     if (!session) return <Navigate to="/login" replace state={getEndReason() === 'logout' ? undefined : { from: pathname + search + hash }} />;
     if (session.needsProfile) return <Navigate to="/complete-profile" replace />;

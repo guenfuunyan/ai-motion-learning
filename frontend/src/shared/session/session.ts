@@ -14,7 +14,7 @@ export interface Session {
     needsProfile: boolean;
 }
 
-export type EndReason = 'logout' | 'expired' | 'locked';
+export type EndReason = 'logout' | 'expired' | 'locked' | 'elsewhere';
 
 const KEY = 'aml.session';
 type Listener = (session: Session | null) => void;

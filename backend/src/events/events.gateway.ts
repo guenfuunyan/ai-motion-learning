@@ -220,6 +220,15 @@ export class EventsGateway implements OnGatewayInit, OnGatewayConnection, OnGate
         return null;
     }
 
+    // Đăng nhập ở máy khác: báo ngay cho các socket còn giữ token cũ để máy đó tự đăng xuất.
+    public notifyLoggedInElsewhere(userId: string, currentToken: string) {
+        for (const socketId of this.connectedUsers.get(userId) ?? []) {
+            if (this.socketTokens.get(socketId) !== currentToken) {
+                this.server.to(socketId).emit('logged_in_elsewhere', {});
+            }
+        }
+    }
+
     public async sendToUser(userId: string, event: string, data: any) {
         const socketIds = this.connectedUsers.get(userId);
         if (socketIds && socketIds.size > 0) {

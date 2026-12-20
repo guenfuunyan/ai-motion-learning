@@ -78,6 +78,7 @@ export function LoginPage() {
     return (
         <AuthLayout title="Đăng nhập">
             {reason === 'expired' && <Notice>Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.</Notice>}
+            {reason === 'elsewhere' && <Notice>Tài khoản của bạn vừa được đăng nhập ở một thiết bị khác.</Notice>}
             {reason === 'locked' && <Notice>Tài khoản của bạn đã bị khóa.</Notice>}
             <LoginForm from={from} />
             <div className="auth-links">
