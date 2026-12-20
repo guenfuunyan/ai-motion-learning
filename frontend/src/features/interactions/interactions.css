@@ -9,9 +9,9 @@
 
 .interactions { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 -4px; }
-.actions .btn { padding: 0 10px; }
+.actions .btn { flex: 1 1 0; padding: 0 10px; }
 .actions .btn.liked:hover:not(:disabled) { color: var(--accent-ink); }
-.actions .action-report { margin-left: auto; }
+.actions .action-report { flex: 0 0 auto; margin-left: auto; }
 .actions .like-error { order: 1; flex-basis: 100%; margin: 0 10px; }
 .interaction-reason { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 

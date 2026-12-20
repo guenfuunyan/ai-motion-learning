@@ -17,6 +17,7 @@ import { logout } from './features/auth/api';
 import { CompleteProfilePage, LoginPage, SignupPage, VerifyPage } from './features/auth/pages';
 import { CoursesPage, EnrollmentRequestsPage, MyCoursesPage, StudentsPage } from './features/courses/pages';
 import { ExercisesPage } from './features/exercises/ExercisesPage';
+import { MIN_VIDEO_SECONDS } from './features/exercises/videoCheck';
 import { ProfilePage } from './features/profile/ProfilePage';
 import { SearchPage } from './features/search/SearchPage';
 import { integration } from './integration/registry';
@@ -98,18 +99,11 @@ function PrivateLayout() {
                 <Link to={integration.homePath} className="brand">
                     <Brand />
                 </Link>
-                <nav className="rail-nav" aria-label="Điều hướng chính">
-                    {links.map(({ to, label, icon }) => (
-                        <NavLink key={to} to={to}>
-                            {({ isActive }) => (
-                                <>
-                                    {renderNavIcon(icon, isActive)}
-                                    {label}
-                                </>
-                            )}
-                        </NavLink>
-                    ))}
-                </nav>
+                {/* Ô tìm kiếm trên thanh trên cùng chỉ để bấm chuột; bàn phím và trình đọc màn hình dùng mục "Tìm kiếm" ở menu */}
+                <Link to="/search" className="topbar-search" aria-hidden="true" tabIndex={-1}>
+                    <MagnifyingGlassIcon size={18} aria-hidden />
+                    <span>Tìm kiếm trên AI Motion</span>
+                </Link>
                 <div className="rail-user">
                     <Link to="/profile" className="person" aria-label="Trang cá nhân">
                         <Avatar src={session.avatar} name={session.username} size={34} />
@@ -124,12 +118,35 @@ function PrivateLayout() {
                     </button>
                 </div>
             </header>
+            <nav className="rail-nav" aria-label="Điều hướng chính">
+                {links.map(({ to, label, icon }) => (
+                    <NavLink key={to} to={to}>
+                        {({ isActive }) => (
+                            <>
+                                {renderNavIcon(icon, isActive)}
+                                {label}
+                            </>
+                        )}
+                    </NavLink>
+                ))}
+            </nav>
             <div className="shell-main">
                 <OfflineBanner />
                 <main id="main" className="content" tabIndex={-1}>
                     <Outlet />
                 </main>
             </div>
+            <aside className="shell-aside" aria-label="Gợi ý">
+                <div className="card">
+                    <p className="aside-title">Mẹo quay video để được chấm đúng</p>
+                    <ul className="aside-tips">
+                        <li>Quay đủ toàn thân, nơi đủ sáng.</li>
+                        <li>Đặt máy cố định, quay cả hai góc trái và phải.</li>
+                        <li>Video dài ít nhất {MIN_VIDEO_SECONDS} giây, cùng động tác với bài mẫu.</li>
+                        <li>Chấm điểm mất khoảng 1–3 phút, hãy đợi kết quả hiện ra.</li>
+                    </ul>
+                </div>
+            </aside>
         </div>
     );
 }
