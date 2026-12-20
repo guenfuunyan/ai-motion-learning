@@ -6,6 +6,8 @@ import { IUserQuery, IUserCommand } from './users.interfaces.ts';
 import { ApiException } from '../common/exceptions/api.exception.ts';
 import { ResponseCode } from '../enums/response-code.enum.ts';
 import { SearchService } from '../search/search.service.ts';
+import { hashPassword } from '../common/password.ts';
+import { SYSTEM_BOT_USER_ID } from '../common/constants/system-bot.ts';
 
 @Injectable()
 export class UsersService implements IUserQuery, IUserCommand {
@@ -26,7 +28,7 @@ export class UsersService implements IUserQuery, IUserCommand {
         const newUser = await this.prisma.user.create({
             data: {
                 phonenumber: createUserDto.phonenumber,
-                password: createUserDto.password,
+                password: hashPassword(createUserDto.password),
                 role: createUserDto.role,
                 username: createUserDto.username,
                 avatar: createUserDto.avatar,
@@ -41,6 +43,8 @@ export class UsersService implements IUserQuery, IUserCommand {
 
     async findAll(): Promise<User[]> {
         return this.prisma.user.findMany({
+            // Tài khoản hệ thống chấm điểm không phải người dùng: ẩn để Admin không khóa nhầm
+            where: { id: { not: SYSTEM_BOT_USER_ID } },
             select: {
                 id: true,
                 phonenumber: true,
@@ -98,7 +102,10 @@ export class UsersService implements IUserQuery, IUserCommand {
             where: { id },
             data: {
                 phonenumber: updateUserDto.phonenumber,
-                password: updateUserDto.password,
+                password:
+                    updateUserDto.password === undefined
+                        ? undefined
+                        : hashPassword(updateUserDto.password),
                 role: updateUserDto.role,
                 username: updateUserDto.username,
                 avatar: updateUserDto.avatar,

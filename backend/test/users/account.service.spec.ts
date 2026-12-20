@@ -5,6 +5,7 @@ import { UserRole, UserStatus } from '../../src/enums/users.enum.ts';
 import { User } from '@prisma/client';
 import { ApiException } from '../../src/common/exceptions/api.exception.ts';
 import { ResponseCode } from '../../src/enums/response-code.enum.ts';
+import { verifyPassword } from '../../src/common/password.ts';
 
 const mockUser: User = {
     id: 'user-id-123',
@@ -54,8 +55,10 @@ describe('AccountService', () => {
 
             expect(prisma.user.update).toHaveBeenCalledWith({
                 where: { id: mockUser.id },
-                data: { password: 'newpass2' },
+                data: { password: expect.stringMatching(/^scrypt\$/) },
             });
+            const stored = prisma.user.update.mock.calls[0][0].data.password as string;
+            expect(verifyPassword('newpass2', stored)).toBe(true);
             expect(result).toEqual({});
         });
 

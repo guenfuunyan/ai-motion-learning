@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service.ts';
 import { User, UserStatus } from '@prisma/client';
 import { ApiException } from '../common/exceptions/api.exception.ts';
 import { ResponseCode } from '../enums/response-code.enum.ts';
+import { hashPassword, verifyPassword } from '../common/password.ts';
 
 @Injectable()
 export class AccountService {
@@ -16,7 +17,7 @@ export class AccountService {
             );
         }
 
-        const isMatch = user.password === password;
+        const isMatch = verifyPassword(password, user.password);
         if (!isMatch) {
             throw new ApiException(
                 ResponseCode.INVALID_PARAMETER_VALUE,
@@ -60,7 +61,7 @@ export class AccountService {
 
         await this.prisma.user.update({
             where: { id: user.id },
-            data: { password: newPassword },
+            data: { password: hashPassword(newPassword) },
         });
 
         return {};

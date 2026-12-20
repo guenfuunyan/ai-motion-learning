@@ -8,6 +8,7 @@ import { VerificationService } from './verification.service.ts';
 import { IAuthActions, IVerificationActions } from './auth.interfaces.ts';
 import { ApiException } from '../common/exceptions/api.exception.ts';
 import { SYSTEM_BOT_USER_ID } from '../common/constants/system-bot.ts';
+import { isLegacyPassword, verifyPassword } from '../common/password.ts';
 
 @Injectable()
 export class AuthService implements IAuthActions, IVerificationActions {
@@ -63,11 +64,19 @@ export class AuthService implements IAuthActions, IVerificationActions {
             throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
         }
 
-        if (user.password !== dto.password) {
+        if (!verifyPassword(dto.password, user.password)) {
             throw new ApiException(
                 ResponseCode.INVALID_PARAMETER_VALUE,
                 'Mật khẩu không chính xác',
             );
+        }
+        if (isLegacyPassword(user.password)) {
+            // Tài khoản cũ còn lưu mật khẩu rõ: băm lại ngay khi đăng nhập đúng
+            try {
+                await this.usersService.update(user.id, { password: dto.password });
+            } catch (error) {
+                console.error('[Auth] Could not upgrade legacy password hash:', error);
+            }
         }
 
         const token = this.tokenService.generateToken();
