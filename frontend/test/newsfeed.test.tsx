@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../src/App';
@@ -340,6 +341,28 @@ describe('báo cáo, kết quả và dữ liệu đã lưu', () => {
         expect(readCache(keys.comments)).toBeUndefined();
         expect(readCache(keys.grade)).toBeUndefined();
         expect(readCache(keys.detail)).toBeUndefined();
+    });
+
+    it('tìm kiếm (kể cả #hashtag) chỉ gửi một request dù effect chạy hai lần như StrictMode ở bản dev', async () => {
+        const calls = mockApi((call) => {
+            if (call.path === 'search') return { data: { posts: [], users: [] } };
+            if (call.path === 'get_saved_search') return { data: [{ id: '1', keyword: 'múa' }] };
+            return { code: '9994' };
+        });
+        setSession(hv);
+        const strict = (path: string) =>
+            render(<StrictMode><MemoryRouter initialEntries={[path]}><AppRoutes /></MemoryRouter></StrictMode>);
+
+        strict('/search');
+        await screen.findByText('múa');
+        expect(calls.filter((c) => c.path === 'get_saved_search')).toHaveLength(1);
+        cleanup();
+
+        strict('/search?q=%23yoga');
+        await screen.findByText(/Không tìm thấy kết quả/);
+        expect(calls.filter((c) => c.path === 'search').map((c) => c.body?.keyword)).toEqual(['#yoga']);
+        fireEvent.click(screen.getByRole('button', { name: 'Làm mới' }));
+        await waitFor(() => expect(calls.filter((c) => c.path === 'search')).toHaveLength(2));
     });
 
     it('không làm hiện lại từ khóa vừa xóa khi tải lại lịch sử bị mất mạng', async () => {

@@ -8,8 +8,10 @@ import { validatePhone } from './validation';
 export function VerifyCodeForm(props: { initialPhone?: string; initialCode?: string; roleHint?: Role }) {
     const [phone, setPhone] = useState(props.initialPhone ?? '');
     const [code, setCode] = useState('');
-    // Backend chưa gửi SMS: mã được trả thẳng trong response nên hiển thị để dùng khi demo.
+    // Khi server bật EXPOSE_VERIFY_CODE, mã được trả thẳng trong response nên hiển thị để dùng khi demo;
+    // ngược lại mã chỉ được gửi tới số điện thoại và ô này không có mã để hiện.
     const [serverCode, setServerCode] = useState(props.initialCode ?? '');
+    const [sent, setSent] = useState(Boolean(props.initialPhone));
     const [touched, setTouched] = useState(false);
     const [busy, setBusy] = useState<'check' | 'resend' | ''>('');
     const [error, setError] = useState('');
@@ -66,13 +68,15 @@ export function VerifyCodeForm(props: { initialPhone?: string; initialCode?: str
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
             />
-            {serverCode && (
+            {serverCode ? (
                 <Notice>
                     Chưa có SMS, mã của bạn từ máy chủ là{' '}
                     <strong className="verify-code" translate="no">
                         {serverCode}
                     </strong>
                 </Notice>
+            ) : (
+                sent && <Notice>Mã xác minh đã được gửi tới số điện thoại của bạn. Chưa nhận được thì bấm “Lấy lại mã”.</Notice>
             )}
             <ErrorBanner message={error} />
             <AppButton type="submit" className="btn-block" loading={busy === 'check'}>
@@ -82,7 +86,12 @@ export function VerifyCodeForm(props: { initialPhone?: string; initialCode?: str
                 variant="link"
                 className="btn-block"
                 loading={busy === 'resend'}
-                onClick={() => run('resend', async () => setServerCode((await getVerifyCode(phone)).verifyCode))}
+                onClick={() =>
+                    run('resend', async () => {
+                        setServerCode((await getVerifyCode(phone)).verifyCode ?? '');
+                        setSent(true);
+                    })
+                }
             >
                 Lấy lại mã
             </AppButton>

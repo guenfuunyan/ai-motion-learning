@@ -2,6 +2,7 @@ import { PAGE_SIZE } from '../../config';
 import { apiRequest, orIfNoData } from '../../shared/api/http';
 import type { PostSummary, UserBrief } from '../../shared/api/types';
 import { toPostSummary, type RawPost } from '../../shared/posts/normalize';
+import { getSession } from '../../shared/session/session';
 
 export interface SearchQuery {
     keyword: string;
@@ -23,7 +24,24 @@ export interface SavedSearch {
     created: string;
 }
 
-export async function search(query: SearchQuery, page: number): Promise<SearchResult> {
+// Mỗi lần gọi `search` server ghi thêm một dòng lịch sử. Effect chạy hai lần (React StrictMode ở bản dev) hay bấm
+// "Làm mới" khi đang tải sẽ gửi hai request y hệt -> gộp các request giống hệt đang bay thành một.
+const inFlight = new Map<string, Promise<unknown>>();
+function once<T>(key: string, send: () => Promise<T>): Promise<T> {
+    const running = inFlight.get(key) as Promise<T> | undefined;
+    if (running) return running;
+    const request = send();
+    inFlight.set(key, request);
+    const clear = () => void inFlight.delete(key);
+    request.then(clear, clear);
+    return request;
+}
+
+export function search(query: SearchQuery, page: number): Promise<SearchResult> {
+    return once(JSON.stringify(['search', getSession()?.token, query, page]), () => sendSearch(query, page));
+}
+
+async function sendSearch(query: SearchQuery, page: number): Promise<SearchResult> {
     type Raw = { posts: RawPost[]; users: { id: string; username: string; avatar: string; role: UserBrief['role'] }[] };
     const data = await orIfNoData(
         apiRequest<Raw>('search', {
@@ -47,7 +65,9 @@ export async function search(query: SearchQuery, page: number): Promise<SearchRe
 }
 
 export function getSavedSearches(): Promise<SavedSearch[]> {
-    return orIfNoData(apiRequest<SavedSearch[]>('get_saved_search', { body: { index: '0', count: '50' } }), []);
+    return once(JSON.stringify(['saved', getSession()?.token]), () =>
+        orIfNoData(apiRequest<SavedSearch[]>('get_saved_search', { body: { index: '0', count: '50' } }), []),
+    );
 }
 
 export async function deleteSavedSearch(searchId: string): Promise<void> {

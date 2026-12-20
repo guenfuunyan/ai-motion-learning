@@ -63,6 +63,7 @@ function ConversationThread({
     onBack,
     onRead,
     onSent,
+    onMessageDeleted,
     onDeleted,
 }: {
     target: ChatTarget;
@@ -72,6 +73,7 @@ function ConversationThread({
     onBack: () => void;
     onRead: () => void;
     onSent: (text: string, created: string) => void;
+    onMessageDeleted: () => void;
     onDeleted: () => void;
 }) {
     const me = useSession()!.userId;
@@ -313,6 +315,7 @@ function ConversationThread({
             if (!activeSession()) return;
             if (reloading.current) reloading.current.dirty = true;
             setMessages((prev) => prev.filter((m) => m.id !== messageId));
+            onMessageDeleted(); // dòng xem trước "tin cuối" ở danh sách hội thoại phải đổi theo
             showToast('Đã xóa tin nhắn.', 'info');
         } catch (e) {
             showToast(errorMessage(e), 'error');
@@ -638,6 +641,7 @@ export function ChatPage() {
                             onBack={() => navigate('/chat')}
                             onRead={markReadInList}
                             onSent={handleSent}
+                            onMessageDeleted={list.revalidate}
                             onDeleted={() => {
                                 list.setItems((prev) =>
                                     prev.filter(

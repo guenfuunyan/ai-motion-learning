@@ -76,6 +76,17 @@ describe('hợp đồng API của Nhân', () => {
         expect(calls[8]).toMatchObject({ path: 'get_list_blocks', body: { token: hv.token, index: '20', count: '20' } });
     });
 
+    it('thông báo hệ thống (avatar giữ chỗ app_icon) không bị coi là ảnh người gửi', async () => {
+        mockApi((c) => {
+            if (c.path === 'get_notification') {
+                return { data: [{ id: 'n9', type: 'post_graded', message: 'Bài nộp của bạn đã được chấm: 80.98 điểm.', avatar: 'app_icon', read: '0' }] };
+            }
+            return { data: {} };
+        });
+        const page = await listNotifications(0, '0');
+        expect(page.items[0]).toMatchObject({ type: 'post', actorAvatar: '' });
+    });
+
     it('notification & push settings gửi đúng field theo DTO backend', async () => {
         const calls = mockApi((c) => {
             if (c.path === 'get_notification') return { data: [] };
@@ -314,6 +325,41 @@ describe('luồng Chat 1-1 và Chặn/Bỏ chặn', () => {
         dialog.setAttribute('open', '');
         fireEvent.click(screen.getAllByRole('button', { name: 'Xóa hội thoại' }).pop()!);
         await waitFor(() => expect(calls.some((c) => c.path === 'delete_conversation')).toBe(true));
+    });
+});
+
+describe('xóa tin nhắn cập nhật danh sách hội thoại', () => {
+    it('dòng "tin cuối" ở cột trái đổi theo sau khi xóa tin', async () => {
+        let deleted = false;
+        mockApi((c) => {
+            if (c.path === 'delete_message') {
+                deleted = true;
+                return { data: {} };
+            }
+            if (c.path === 'get_list_conversation') {
+                return {
+                    data: [{ id: 'c1', partner: { id: gv.userId, username: gv.username }, lastMessage: deleted ? 'Tin cũ hơn' : 'Tin mới nhất' }],
+                };
+            }
+            if (c.path === 'get_user_info') return { data: { id: gv.userId, username: gv.username, role: 'GV', isBlocked: '0' } };
+            if (c.path === 'get_conversation') {
+                return {
+                    data: {
+                        is_blocked: '0',
+                        conversation: deleted
+                            ? []
+                            : [{ id: 'm1', message: 'Tin mới nhất', senderId: hv.userId, created: '2026-12-01T10:00:00.000Z' }],
+                    },
+                };
+            }
+            return { data: {} };
+        });
+
+        open(`/chat?partner=${gv.userId}&name=${gv.username}`);
+        expect(await screen.findByText('Tin mới nhất', { selector: '.chat-conv-preview' })).toBeTruthy();
+        fireEvent.click(await screen.findByRole('button', { name: 'Xóa tin nhắn' }));
+        expect(await screen.findByText('Tin cũ hơn', { selector: '.chat-conv-preview' })).toBeTruthy();
+        expect(screen.queryByText('Tin mới nhất', { selector: '.chat-conv-preview' })).toBeNull();
     });
 });
 

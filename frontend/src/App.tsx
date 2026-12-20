@@ -15,6 +15,7 @@ import {
 import { AdminPage } from './features/admin/AdminPage';
 import { logout } from './features/auth/api';
 import { CompleteProfilePage, LoginPage, SignupPage, VerifyPage } from './features/auth/pages';
+import { safeFrom } from './features/auth/redirect';
 import { CoursesPage, EnrollmentRequestsPage, MyCoursesPage, StudentsPage } from './features/courses/pages';
 import { ExercisesPage } from './features/exercises/ExercisesPage';
 import { MIN_VIDEO_SECONDS } from './features/exercises/videoCheck';
@@ -24,21 +25,24 @@ import { integration } from './integration/registry';
 import type { Role } from './shared/api/types';
 import { isAdmin } from './shared/permissions/permissions';
 import { RoleBadge } from './shared/permissions/RoleBadge';
-import { getSessionRevision, useSession } from './shared/session/session';
+import { getEndReason, getSessionRevision, useSession } from './shared/session/session';
 import { Avatar, Brand, EmptyState, OfflineBanner, ToastViewport } from './shared/ui';
 
-/** Chưa đăng nhập mới vào được. */
+/** Chưa đăng nhập mới vào được. Đăng nhập/xác minh xong thì quay lại trang đã xin (state.from), mặc định về trang chính. */
 function PublicOnly() {
     const session = useSession();
+    const from = safeFrom(useLocation().state);
     if (!session) return <Outlet />;
-    return <Navigate to={session.needsProfile ? '/complete-profile' : integration.homePath} replace />;
+    if (session.needsProfile) return <Navigate to="/complete-profile" replace state={from ? { from } : undefined} />;
+    return <Navigate to={from ?? integration.homePath} replace />;
 }
 
 function ProfileSetup() {
     const session = useSession();
+    const from = safeFrom(useLocation().state);
     const editing = useSearchParams()[0].has('edit');
     if (!session) return <Navigate to="/login" replace />;
-    if (!session.needsProfile && !editing) return <Navigate to={integration.homePath} replace />;
+    if (!session.needsProfile && !editing) return <Navigate to={from ?? integration.homePath} replace />;
     return <CompleteProfilePage />;
 }
 
@@ -65,12 +69,13 @@ function renderNavIcon(icon: Icon | ReactNode, active: boolean) {
 /** Mọi màn private nằm trong layout này: mất session là bị gỡ ngay và chuyển về login. */
 function PrivateLayout() {
     const session = useSession();
-    const { pathname } = useLocation();
+    const { pathname, search, hash } = useLocation();
     // Thanh tab trên điện thoại cuộn ngang khi nhiều mục: luôn đưa mục đang mở vào tầm nhìn
     useEffect(() => {
         document.querySelector('.rail-nav a.active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }, [pathname]);
-    if (!session) return <Navigate to="/login" replace />;
+    // Hết phiên thì nhớ trang đang mở để đăng nhập lại là quay về đúng chỗ; chủ động đăng xuất thì không.
+    if (!session) return <Navigate to="/login" replace state={getEndReason() === 'logout' ? undefined : { from: pathname + search + hash }} />;
     if (session.needsProfile) return <Navigate to="/complete-profile" replace />;
 
     const links: { to: string; label: string; icon: Icon | ReactNode }[] = [

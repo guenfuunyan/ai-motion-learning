@@ -38,15 +38,16 @@ export async function login(phonenumber: string, password: string): Promise<Sess
     return session;
 }
 
+/** verifyCode chỉ có khi server bật EXPOSE_VERIFY_CODE; ngược lại mã được gửi riêng tới người dùng. */
 export function signup(phonenumber: string, password: string, role: Role) {
-    return apiRequest<{ verifyCode: string }>('signup', {
+    return apiRequest<{ verifyCode?: string }>('signup', {
         auth: false,
         body: { phonenumber, password, role, uuid: getDeviceId() },
     });
 }
 
 export function getVerifyCode(phonenumber: string) {
-    return apiRequest<{ verifyCode: string }>('get_verify_code', { auth: false, body: { phonenumber } });
+    return apiRequest<{ verifyCode?: string }>('get_verify_code', { auth: false, body: { phonenumber } });
 }
 
 /** Xác minh xong backend cấp token nhưng không trả role -> hỏi thêm get_user_info. */
@@ -82,9 +83,11 @@ export async function changeInfoAfterSignup(username: string, avatar?: File) {
     updateSession({ username: data.username, avatar: data.avatar, needsProfile: false });
 }
 
-/** Server không đổi token nên vẫn đăng nhập. Rule: 6–10 chữ và số, không quá giống mật khẩu cũ. */
+/** Rule: 6–10 chữ và số, không quá giống mật khẩu cũ. Server vô hiệu token cũ và trả token mới -> thay vào session để vẫn đăng nhập. */
 export async function changePassword(password: string, newPassword: string): Promise<void> {
-    await apiRequest('change_password', { body: { password, newPassword } });
+    const sessionRevision = getSessionRevision();
+    const data = await apiRequest<{ token?: string } | undefined>('change_password', { body: { password, newPassword } });
+    if (data?.token && sessionRevision === getSessionRevision()) updateSession({ token: data.token });
 }
 
 /** Luôn xóa dữ liệu auth ở máy, kể cả khi server không phản hồi. */

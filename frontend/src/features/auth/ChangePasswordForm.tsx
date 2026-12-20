@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { errorMessage } from '../../shared/api/errors';
 import { useSession } from '../../shared/session/session';
-import { AppButton, AppInput, ErrorBanner } from '../../shared/ui';
+import { AppButton, AppInput, ErrorBanner, showToast } from '../../shared/ui';
 import { changePassword } from './api';
 import { validatePassword } from './validation';
 
@@ -48,6 +48,8 @@ export function ChangePasswordForm(props: { onSaved: () => void; onCancel: () =>
         setError('');
         try {
             await changePassword(values.current, values.next);
+            // Token mới làm khung trang dựng lại nên thông báo của trang cha có thể mất: báo bằng toast.
+            showToast('Đã đổi mật khẩu.', 'info');
             props.onSaved();
         } catch (e) {
             setError(errorMessage(e)); // vd. "Mật khẩu cũ không chính xác" từ server

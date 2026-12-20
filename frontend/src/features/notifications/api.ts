@@ -63,6 +63,7 @@ function normalizeNotification(raw: unknown): NotificationItem {
     const user = asRecord(item.user ?? item.actor ?? item.sender);
     const kind = normalizeKind(item.type ?? item.kind ?? item.category);
     const actorName = String(user.username ?? user.name ?? item.actorName ?? '');
+    const actorAvatar = String(user.avatar ?? item.avatar ?? '');
     const message = String(item.message ?? item.title ?? item.content ?? item.body ?? '') || defaultMessage(kind, actorName);
 
     return {
@@ -76,7 +77,8 @@ function normalizeNotification(raw: unknown): NotificationItem {
         objectId: String(item.objectId ?? item.object_id ?? item.postId ?? item.post_id ?? ''),
         actorId: String(user.id ?? item.actorId ?? item.senderId ?? ''),
         actorName,
-        actorAvatar: String(user.avatar ?? item.avatar ?? ''),
+        // 'app_icon' là ảnh giữ chỗ của thông báo hệ thống (không có người gửi): để trống thì trang hiện biểu tượng loại thông báo
+        actorAvatar: actorAvatar === 'app_icon' ? '' : actorAvatar,
     };
 }
 
