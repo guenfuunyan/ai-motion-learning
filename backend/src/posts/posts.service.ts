@@ -13,6 +13,8 @@ import { SearchService } from '../search/search.service.ts';
 import 'multer';
 import { GRADING_STATUS, resolveGradingMode } from '../grading/grading-mode.ts';
 import { notifyGradingResult } from '../grading/grading-notification.ts';
+import { randomUUID } from 'node:crypto';
+import { assertPostWordLimit, courseHashtag, exerciseHashtag, withLeadingTags } from './post-text.ts';
 
 // Fixed UUID of the system bot user seeded via migration.
 // This account is the author of all auto-generated score comments.
@@ -82,9 +84,15 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
             );
         }
 
+        assertPostWordLimit(described);
+
         const gradingMode = resolveGradingMode(
             this.configService?.get<string>('GRADING_MODE') ?? process.env.GRADING_MODE,
         );
+
+        // GV: bài mới chính là bài tập nên id sinh trước để gắn hashtag bài tập. HV: theo bài tập đang nộp.
+        const postId = randomUUID();
+        let leadingTags = [courseHashtag(user.id), exerciseHashtag(postId)];
 
         if (user.role === 'HV') {
             // If student is posting, exercise_id and course_id are mandatory (NN: X)
@@ -129,6 +137,7 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
             if (!enrollment) {
                 throw new ApiException(ResponseCode.NOT_ACCESS, 'Student is not enrolled in this course');
             }
+            leadingTags = [courseHashtag(exercisePost.ownerId), exerciseHashtag(exercise_id)];
         }
 
         // Upload videos to media server
@@ -169,16 +178,18 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
             media.push(rightVideoUrl);
         }
 
-        const extractedHashtags = described
-            ? (described.match(/#[\p{L}\p{N}_]+/gu) || []).map((t: string) => t.toLowerCase())
-            : [];
+        const content = withLeadingTags(described || '', leadingTags);
+        const extractedHashtags = (content.match(/#[\p{L}\p{N}_]+/gu) || []).map((t: string) =>
+            t.toLowerCase(),
+        );
         const uniqueHashtags = Array.from(new Set(extractedHashtags));
 
         // Create the post
         const post = await this.prisma.post.create({
             data: {
+                id: postId,
                 ownerId: user.id,
-                content: described || '',
+                content,
                 media,
                 hashtags: uniqueHashtags,
                 courseId: course_id || null,
@@ -459,9 +470,14 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
             );
         }
 
+        assertPostWordLimit(described);
+        const newContent =
+            described !== undefined
+                ? withLeadingTags(described, [courseHashtag(user.id), exerciseHashtag(post.id)])
+                : post.content;
         let uniqueHashtags = post.hashtags || [];
         if (described !== undefined) {
-            const extractedHashtags = (described.match(/#[\p{L}\p{N}_]+/gu) || []).map(
+            const extractedHashtags = (newContent.match(/#[\p{L}\p{N}_]+/gu) || []).map(
                 (t: string) => t.toLowerCase(),
             );
             uniqueHashtags = Array.from(new Set(extractedHashtags));
@@ -484,7 +500,7 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
                     rightVideoThumb: (post as PostWithThumbs).rightVideoThumb,
                 },
                 data: {
-                    content: described !== undefined ? described : post.content,
+                    content: newContent,
                     hashtags: uniqueHashtags,
                     media: newMedia,
                     leftVideo: finalLeftVideo,

@@ -94,6 +94,32 @@ describe('PostsService - editPost', () => {
         expect(searchService.indexPost).toHaveBeenCalledWith({ id: mockPostId });
     });
 
+    it('sửa mô tả vẫn giữ hashtag khóa học và bài tập ở đầu bài, và cập nhật hashtags', async () => {
+        jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(mockUser as User);
+        jest.spyOn(prisma.post, 'findUnique').mockResolvedValue(mockPost as Post);
+        jest.spyOn(prisma.post, 'count').mockResolvedValue(0);
+        const updateSpy = jest.spyOn(prisma.post, 'update').mockResolvedValue({ id: mockPostId } as Post);
+
+        await service.editPost(mockToken, mockPostId, 'Nội dung mới #moi');
+
+        expect(updateSpy).toHaveBeenCalledWith(expect.objectContaining({
+            data: expect.objectContaining({
+                content: '#khoahoc_gv1 #baitap_post1 Nội dung mới #moi',
+                hashtags: ['#khoahoc_gv1', '#baitap_post1', '#moi'],
+            }),
+        }));
+    });
+
+    it('sửa mô tả quá 500 từ → INVALID_PARAMETER_VALUE, không ghi', async () => {
+        jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(mockUser as User);
+        jest.spyOn(prisma.post, 'findUnique').mockResolvedValue(mockPost as Post);
+        jest.spyOn(prisma.post, 'count').mockResolvedValue(0);
+
+        await expect(service.editPost(mockToken, mockPostId, Array(501).fill('từ').join(' ')))
+            .rejects.toMatchObject({ code: ResponseCode.INVALID_PARAMETER_VALUE });
+        expect(prisma.post.update).not.toHaveBeenCalled();
+    });
+
     it('rejects a stale concurrent edit and never indexes a failed write', async () => {
         jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(mockUser as User);
         jest.spyOn(prisma.post, 'findUnique').mockResolvedValue(mockPost as Post);

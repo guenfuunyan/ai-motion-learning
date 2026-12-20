@@ -126,6 +126,59 @@ describe('PostsService - addPost', () => {
         expect(mockPrisma.post.create).toHaveBeenCalled();
     });
 
+    describe('hashtag tự động và giới hạn 500 từ', () => {
+        const created = () => (mockPrisma.post.create.mock.calls[0][0] as { data: { id: string; content: string; hashtags: string[] } }).data;
+
+        it('GV: chèn hashtag khóa học và bài tập (theo id bài) vào đầu bài', async () => {
+            mockPrisma.user.findFirst.mockResolvedValue(mockTeacher);
+            mockPrisma.post.create.mockResolvedValue(mockCreatedPost);
+
+            await service.addPost('teacher-token', mockFile, undefined, 'Bài mẫu #chaosuong');
+
+            const { id, content, hashtags } = created();
+            expect(content).toBe(`#khoahoc_teacher- #baitap_${id.slice(0, 8)} Bài mẫu #chaosuong`);
+            expect(hashtags).toEqual(['#khoahoc_teacher', `#baitap_${id.slice(0, 8)}`, '#chaosuong']);
+        });
+
+        it('HV: dùng hashtag của khóa học (GV chủ bài) và bài tập đang nộp', async () => {
+            mockPrisma.user.findFirst.mockResolvedValue(mockStudent);
+            mockPrisma.post.findUnique.mockResolvedValue(mockExercisePost);
+            mockPrisma.post.create.mockResolvedValue(mockCreatedPost);
+
+            await service.addPost('student-token', mockFile, undefined, 'nộp bài', undefined, 'teacher-id', 'exercise-id');
+
+            expect(created().content).toBe('#khoahoc_teacher- #baitap_exercise nộp bài');
+        });
+
+        it('không nhân đôi hashtag đã có sẵn trong mô tả', async () => {
+            mockPrisma.user.findFirst.mockResolvedValue(mockStudent);
+            mockPrisma.post.findUnique.mockResolvedValue(mockExercisePost);
+            mockPrisma.post.create.mockResolvedValue(mockCreatedPost);
+
+            await service.addPost('student-token', mockFile, undefined, '#KhoaHoc_teacher- nộp', undefined, 'teacher-id', 'exercise-id');
+
+            expect(created().content).toBe('#baitap_exercise #KhoaHoc_teacher- nộp');
+        });
+
+        it('quá 500 từ → INVALID_PARAMETER_VALUE, không upload, không tạo bài', async () => {
+            mockPrisma.user.findFirst.mockResolvedValue(mockTeacher);
+
+            await expect(service.addPost('teacher-token', mockFile, undefined, Array(501).fill('từ').join(' ')))
+                .rejects.toMatchObject({ code: ResponseCode.INVALID_PARAMETER_VALUE });
+            expect(mockMediaService.uploadFile).not.toHaveBeenCalled();
+            expect(mockPrisma.post.create).not.toHaveBeenCalled();
+        });
+
+        it('đúng 500 từ vẫn được đăng', async () => {
+            mockPrisma.user.findFirst.mockResolvedValue(mockTeacher);
+            mockPrisma.post.create.mockResolvedValue(mockCreatedPost);
+
+            await service.addPost('teacher-token', mockFile, undefined, Array(500).fill('từ').join(' '));
+
+            expect(mockPrisma.post.create).toHaveBeenCalled();
+        });
+    });
+
     it('[HV-TC1] Học viên nộp bài tập thành công', async () => {
         mockPrisma.user.findFirst.mockResolvedValue(mockStudent);
         mockPrisma.post.findUnique.mockResolvedValue(mockExercisePost);
