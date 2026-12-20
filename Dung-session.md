@@ -22,30 +22,31 @@ Quy ước: `[ ]` chưa làm · `[x]` đã xong. Bằng chứng, cách tái hi�
   - Jest không còn phụ thuộc `GRADING_MODE` trong `.env` (`backend/test/jest-env.ts`); Vitest không còn phụ thuộc `VITE_ADMIN_PHONES` trong `.env.local` (`frontend/vite.config.ts`).
   - Đã xóa `backend/media-grading-server/` (bản cũ không dùng, lỗi cú pháp); bản thật là `media-grading-server/` ở gốc repo.
   - Giao diện đổi sang kiểu Facebook theo yêu cầu giảng viên (xem `frontend/DESIGN.md`, mục Bố cục).
-- **Test đã chạy lần cuối (20/12/2026):** media server `unittest` 34 OK · backend Jest toàn bộ 44 suite, 535 test PASS (2 skipped) · frontend Vitest 15 file, 121 test PASS · `tsc --noEmit`, `vite build`, `nest build` đều qua. **Lưu ý:** trên máy Dũng, Node thỉnh thoảng tự thoát với mã `0xC0000005` khi Vitest mở nhiều worker (mỗi lần một file khác nhau, chạy riêng từng file đều qua); chạy lại là hết. Chưa tìm ra nguyên nhân (có thể do máy sau lần treo Windows).
+  - BUG-05: cột `users.verified` (migration `20261220000000_add_user_verified`, tài khoản cũ mặc định đã xác minh); `signup` tạo tài khoản chưa xác minh, `login` trả 9995 cho đến khi nhập đúng mã. Đặt `EXPOSE_VERIFY_CODE=false` thì `signup`/`get_verify_code` không trả mã trong response (FE đã xử lý cả hai trường hợp); mặc định vẫn trả mã vì chưa có kênh SMS.
+  - BUG-07: chấm xong (`DONE`/`FAILED`) tạo thông báo `post_graded` / `post_grading_failed` cho chủ bài (theo `notificationOn` và `video`).
+  - BUG-08: `change_password` cấp token mới (trả trong response) và vô hiệu token cũ; FE thay token trong phiên nên người dùng không bị đăng xuất.
+  - BUG-09 (một nửa): `get_list_posts` bắt buộc token (thiếu → 9998).
+  - BUG-10: CORS chỉ nhận origin trong `CORS_ORIGINS` (mặc định `http://localhost:5173,http://localhost:3000`), áp cho cả Socket.IO.
+  - BUG-11 (một nửa): bình luận tối đa 500 ký tự (1004).
+  - BUG-12: thiếu trường → mã 1002 với câu "… không được để trống" (không còn "ký tự đặc biệt"); câu của `set_user_info` khớp quy tắc thật.
+  - BUG-13: lịch sử tìm kiếm ghi một dòng cho mỗi lượt tìm, kể cả `#hashtag`; bỏ qua trang "tải thêm" và request trùng trong 10 giây; FE gộp request trùng đang bay. Đã kiểm trên bản build production: React chạy effect một lần nên không còn gọi đôi.
+  - BUG-14: xóa tin nhắn xóa luôn thông báo "đã gửi tin nhắn" và phát sự kiện cho cả người xóa; FE tải lại danh sách hội thoại sau khi xóa.
+  - BUG-15: đăng nhập/xác minh xong quay lại trang đang xin (`state.from`, chỉ nhận đường dẫn nội bộ); đăng xuất chủ động thì về trang chính.
+- **Test đã chạy lần cuối (20/12/2026):** media server `unittest` 34 OK · backend Jest toàn bộ 46 suite, 578 test PASS (2 skipped) · frontend Vitest 15 file, 135 test PASS · `tsc --noEmit`, `vite build`, `nest build` đều qua. **Lưu ý:** trên máy Dũng, Node thỉnh thoảng tự thoát với mã `0xC0000005` khi Vitest mở nhiều worker (mỗi lần một file khác nhau, chạy riêng từng file đều qua); chạy lại là hết. Chưa tìm ra nguyên nhân (có thể do máy sau lần treo Windows).
 - **Chạy thật qua giao diện (20/12/2026, engine GVHMR):** bài nộp sai ra "Điểm: 80.98" sau 71 giây; file giả báo "Video không đọc được hoặc quá ít khung hình dùng được…" sau khoảng 10 giây; video phát qua backend không làm sập tiến trình. Điểm chưa được đối chiếu với điểm giáo viên chấm tay, nên chưa kết luận được độ chính xác.
+- **Kiểm tra thật sau khi sửa (20/12/2026, backend + media server GVHMR đang chạy):** `get_list_posts` không token → 9998; CORS đúng origin; signup → login bị chặn → xác minh → login được; `change_password` làm token cũ → 9998, token mới dùng được; bình luận 501 ký tự → 1004; `#hashtag` ghi đúng 1 dòng lịch sử; nộp file giả → `FAILED` kèm lý do tiếng Việt và có thông báo; nộp video thật → `DONE` sau 70 giây và có thông báo.
 - **Chưa làm:** các mục `[ ]` bên dưới.
 
 ---
 
 ## B. Backend cần sửa (`backend/`)
 
-### Mức Cao
+### Còn lại
 
-- [ ] **BUG-05 — xác minh tài khoản bị vô hiệu.** `signup` trả sẵn `verifyCode`; đăng nhập được khi chưa xác minh; sau đó `check_verify_code` trả 9996. Thêm trạng thái chưa xác minh chặn `login`; chỉ trả mã khi không phải production. Cần BE Lead chốt kênh gửi mã, nên chưa tự sửa. *Kiểm lại:* signup → login ngay phải bị từ chối.
-
-### Mức Trung bình
-
-- [ ] **BUG-07 — không có thông báo khi chấm xong.** `/settings` hứa thông báo "có kết quả chấm điểm" nhưng không có code tạo. Khi `gradingStatus` sang `DONE` hoặc `FAILED` tạo `notification` cho chủ bài, theo `pushSetting.video`, mẫu ở `posts.service.ts` ~222–289.
-- [ ] **BUG-08 — đổi mật khẩu không thu hồi token.** `change_password` phải cấp token mới, trả về cho FE, vô hiệu token cũ (xem C4).
-- [ ] **BUG-09 — `get_list_posts` không cần token và `GET /videos/:id/stream` công khai.** Có thể là chủ ý; hỏi nhóm. Nếu không: bắt buộc token, khách chỉ thấy bài mẫu, stream dùng URL có chữ ký, hết hạn.
-
-### Mức Thấp
-
-- [ ] **BUG-10** CORS `*` → giới hạn origin theo môi trường.
-- [ ] **BUG-11** Backend nhận video 4 s (FE đòi ≥ 10 s) và bình luận 5000 ký tự → kiểm ở backend.
-- [ ] **BUG-12** Sửa thông điệp/mã lỗi sai ngữ cảnh: `login` thiếu mật khẩu báo "ký tự đặc biệt" (nhiều validator cùng báo, lấy nhầm câu); `set_user_info` báo "chỉ chữ cái và gạch dưới" nhưng tên có dấu cách vẫn được nhận.
-- [ ] **BUG-14** Chat: sau khi xóa tin, "tin cuối" của hội thoại vẫn là tin đã xóa; xóa luôn thông báo "đã gửi tin nhắn" của tin đó.
+- [ ] **BUG-09 — phần còn lại:** `GET /videos/:id/stream`, ảnh đại diện và ảnh bìa vẫn tải được không cần token. Chưa ký URL có hạn vì avatar/thumbnail lưu URL thô trong DB và trả ở rất nhiều endpoint, `PostCard` dùng `key={url}` nên URL đổi mỗi lần gọi sẽ làm video tải lại; cần quyết định chung của nhóm (có thể là chủ ý). Khách chưa đăng nhập đã không xem được feed.
+- [ ] **BUG-11 — thời lượng video:** backend không kiểm video ≥ 10 s (FE vẫn chặn); cần `ffprobe` hoặc hỏi media server, nên chưa làm.
+- [ ] **BUG-12 — nhỏ:** hai request ghi danh gửi cùng lúc vẫn có thể ra 1001 (race ở unique); hiếm.
+- [ ] **BUG-14 — nhỏ:** thông báo "đã gửi tin nhắn" được nhận diện theo thời điểm (bảng thông báo không lưu id tin), nên chỉ gần đúng.
 
 ### Lint và test
 
@@ -57,10 +58,7 @@ Quy ước: `[ ]` chưa làm · `[x]` đã xong. Bằng chứng, cách tái hi�
 ## C. Frontend cần sửa (`frontend/`)
 
 - [x] **C1 — trạng thái chấm.** Hóa ra `GradePanel` đã hiện "Đang chấm điểm…", điểm và nút "Chấm lại" cho GV; comment của "Hệ thống" giờ mang lý do lỗi thật nên hiện luôn ở "Không thể chấm điểm". Chưa dùng `grading_status` mới của `get_post`; nếu muốn bỏ vòng hỏi comment thì đọc trường đó (hợp đồng đã có ở BE).
-- [ ] **C2 — BUG-13.** Mỗi lần tìm kiếm gọi `search` và `get_saved_search` 2 lần, tạo 2 dòng trùng trong `search_histories`; tìm `#hashtag` không lưu lịch sử. Nghi do React StrictMode ở bản dev, **chưa kiểm bản build**: chạy `vite preview` rồi xem lại; chống trùng ở BE cho chắc.
-- [ ] **C3 — BUG-15.** Đã đổi chữ thành "Video cần dài ít nhất 10 giây." Còn lại: sau đăng nhập luôn về `/feed`, nên quay lại trang đang xin (lưu `redirect`; cẩn thận không quay về trang cấm khi đổi tài khoản).
-- [ ] **C4 — BUG-08 phía FE.** Sau `change_password`, lưu token mới và đăng nhập lại phiên hiện tại (chỉ làm khi BE xong BUG-08).
-- [ ] **C5 — BUG-14 phía FE.** Cập nhật xem trước "tin cuối" trong danh sách hội thoại sau khi xóa tin.
+- [x] **C2–C5 (BUG-13, 15, 08, 14)** đã xong, xem mục A. Còn lại: sau khi đổi mật khẩu, vì token đổi nên khung trang dựng lại và trang hồ sơ tải lại một lần; ảnh đại diện của thông báo hệ thống (`app_icon`) đã hiện biểu tượng loại thông báo.
 
 ---
 
@@ -102,7 +100,7 @@ Rủi ro license khác: YOLOv8 (Ultralytics) dùng **AGPL-3.0**; nếu tích h�
 
 ## E. Dữ liệu và môi trường local
 
-- [ ] **Dọn dữ liệu test trong DB local** (chưa dọn, mới chỉ đọc): bài `3e15fd49-0d6b-426d-98cb-04085eaf8313` có comment điểm giả (`100`, `5`, `abc`, `-9999`) nên giao diện hiện "Điểm: -9999"; yêu cầu ghi danh "chết" của HV Demo (BUG-06); các bài có nhãn `#e2e`, `#e2e-real`, `#e2e-gvhmr`, `#e2e-gvhmr2` (5 bài `FAILED` do sự cố treo máy), `#e2e-gvhmr3`, `#e2e-quick`; tài khoản test `0911111111`. Chọn cách dọn (qua API của sản phẩm hay dựng lại DB) trước khi quay hay nộp. Hai bài từng kẹt `GRADING` đã được backend tự xử lý khi khởi động lại.
+- [ ] **Dọn dữ liệu test trong DB local:** chưa dọn. Còn các bài có nhãn `#e2e`, `#e2e-real`, `#e2e-gvhmr`, `#e2e-gvhmr2` (có bài `FAILED` do sự cố treo máy), `#e2e-gvhmr3`, `#e2e-quick`, `#e2e-fake`, `#e2e-verify`; bài `3e15fd49-0d6b-426d-98cb-04085eaf8313` có comment điểm giả (`100`, `5`, `abc`, `-9999`) nên hiện "Điểm: -9999"; yêu cầu ghi danh "chết" của HV Demo (duyệt qua `set_approve_enrollment` giờ thành công và xóa yêu cầu); tài khoản test `0911111111` và `0922222222`. Chọn cách dọn (xóa từng bài bằng `DELETE /it4788/delete_post/:id` với token chủ bài, hay dựng lại DB) trước khi quay hay nộp.
 - [ ] **Sau mỗi lần khởi động lại máy:** bật Docker Desktop, `docker start aimotion-postgres aimotion-elasticsearch` (hai container đang `restart=no`; có thể cân nhắc `docker update --restart unless-stopped`), backend `npm run start:dev` (hoặc `npx nest start --watch`), frontend `npm run dev`, media server `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000` (thư mục `media-grading-server`, dùng `.venv`).
 - [ ] **Chạy GVHMR cần giới hạn bộ nhớ WSL.** Đã tạo `C:\Users\dumbe\.wslconfig` (`memory=10GB`, `swap=4GB`) sau khi máy treo vì `vmmemWSL` chiếm 16–19 GB trên máy có giới hạn commit 36,7 GB. Máy khác cần cấu hình tương tự và đóng bớt Chrome khi chấm hàng loạt. Engine mặc định an toàn là `pose2d`. Ổ C hiện còn khoảng 9 GB trống; hết chỗ thì file tạm và swap của WSL là thứ đầu tiên bị ảnh hưởng.
 
