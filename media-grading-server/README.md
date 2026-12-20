@@ -12,6 +12,8 @@ media-grading-server/
 │   ├── __init__.py
 │   ├── grading.py       # Điểm cắm: chọn engine chấm (pose2d / mock)
 │   ├── pose2d.py        # Engine chấm thật: MediaPipe pose -> góc khớp -> DTW
+│   ├── gvhmr_engine.py  # Engine tùy chọn: GVHMR 3D (WSL2 + GPU) -> cùng góc khớp/DTW
+│   ├── gvhmr_runner.py  # Script chạy BÊN TRONG WSL, do gvhmr_engine.py gọi bằng wsl.exe
 │   └── main.py          # Media API, Grading API, lưu trữ SQLite
 ├── data/                # Tự tạo khi chạy; video, jobs.sqlite3, pose-cache/ (không commit)
 ├── models/              # pose_landmarker_full.task (tải riêng, không commit)
@@ -42,6 +44,15 @@ curl -L -o models/pose_landmarker_full.task \
 5. Kết quả trích xuất tư thế của từng video được cache ở `data/pose-cache/`, nên video mẫu của GV chỉ xử lý một lần.
 
 Giới hạn đã biết: đây là so khớp chuyển động, không phán đoán "đúng/sai kỹ thuật"; hệ số `POSE_SCORE_SCALE` cần hiệu chỉnh bằng các ví dụ do giảng viên chấm. Trên bộ video của nhóm (66 clip), cùng một động tác bản đúng/sai lệch trung bình ~6-7°, hai động tác khác nhau ~18-22°. Chạy trên CPU, khoảng 3 giây/video.
+
+## Engine GVHMR (tùy chọn, 3D)
+
+`GRADING_ENGINE=gvhmr` dùng GVHMR để dựng khung xương SMPL 3D từ video, rồi áp dụng đúng phần còn lại của engine `pose2d` (17 góc khớp -> DTW -> `score = 100 * exp(-raw_distance / POSE_SCORE_SCALE)`). Kết quả trả `engine: "gvhmr-3d-dtw"`, `model: "GVHMR"`, `is_mock: false`.
+
+- **Cần**: Windows có WSL2 + GPU NVIDIA, GVHMR đã cài trong WSL (repo + venv CUDA), checkpoint GVHMR và body model SMPL/SMPL-X (tài sản có license, tự tải, không có trong repo). Đường dẫn cấu hình bằng `GVHMR_WSL_REPO`, `GVHMR_WSL_PYTHON`, `GVHMR_CHECKPOINT` (xem `.env.example`).
+- **Giả định camera cố định** (`GVHMR_STATIC_CAMERA=true`): điện thoại đặt trên chân máy khi quay; camera di chuyển sẽ cho kết quả kém.
+- **Chậm hơn nhiều** so với `pose2d` (chạy GPU, vài phút/video, tối đa `GVHMR_TIMEOUT_SECONDS`). Mỗi lần chỉ một job GVHMR; khớp 3D của từng video được cache ở `data/gvhmr-cache/`, nên video mẫu của GV chỉ xử lý một lần. Backend cần timeout/polling dài tương ứng.
+- Thiếu `wsl.exe`, checkpoint, GPU hoặc runner thoát lỗi -> job `failed` kèm lý do (đuôi stderr). `GET /health` báo `engine_ready: true` khi `wsl.exe` có và repo/Python/checkpoint truy cập được trong WSL.
 
 ## Cài đặt và chạy
 
