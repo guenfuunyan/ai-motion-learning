@@ -798,7 +798,8 @@ export class PostsService implements IPostQuery, IPostCommand {
                 where: { studentId: viewerId },
                 select: { teacherId: true },
             });
-            teacherIds = enrollments.map((e) => e.teacherId);
+            // Giảng viên bị chặn không được ưu tiên: teacherWhere ghi đè ownerId nên phải loại ở đây.
+            teacherIds = enrollments.map((e) => e.teacherId).filter((id) => !blockedIds.includes(id));
         }
 
         const skipTotal = nIndex * nCount;
@@ -1335,6 +1336,17 @@ export class PostsService implements IPostQuery, IPostCommand {
 
         if (hasComment && hasScore) {
             throw new ApiException(ResponseCode.INVALID_PARAMETER_VALUE, 'Invalid parameter value');
+        }
+
+        if (hasScore) {
+            // Điểm đăng dưới tên "Hệ thống" nên chỉ GV được gửi, và phải là số 0..100.
+            if (user.role !== 'GV') {
+                throw new ApiException(ResponseCode.NOT_ACCESS, 'Only teachers can post scores');
+            }
+            const scoreText = (score ?? '').trim();
+            if (!/^\d{1,3}(\.\d+)?$/.test(scoreText) || Number(scoreText) > 100) {
+                throw new ApiException(ResponseCode.INVALID_PARAMETER_VALUE, 'Score must be a number from 0 to 100');
+            }
         }
 
         if (hasComment && (!Number.isSafeInteger(index) || !Number.isSafeInteger(count) ||
@@ -1886,6 +1898,20 @@ export class PostsService implements IPostQuery, IPostCommand {
         const post = await this.prisma.post.findUnique({ where: { id: postId } });
         if (!post) {
             throw new ApiException(ResponseCode.POST_NOT_FOUND, 'Post not found');
+        }
+
+        // Chỉ GV chủ bài mẫu được chấm lại bài nộp của khóa mình; bài thường không có gì để chấm.
+        if (user.role !== 'GV') {
+            throw new ApiException(ResponseCode.NOT_ACCESS, 'Permission denied');
+        }
+        const exercise = post.exerciseId
+            ? await this.prisma.post.findUnique({ where: { id: post.exerciseId } })
+            : null;
+        if (!exercise) {
+            throw new ApiException(ResponseCode.INVALID_PARAMETER_VALUE, 'Post is not an assignment submission');
+        }
+        if (exercise.ownerId !== user.id) {
+            throw new ApiException(ResponseCode.NOT_ACCESS, 'Permission denied');
         }
 
         // Delete all existing system bot comments on this post

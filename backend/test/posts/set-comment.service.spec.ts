@@ -243,7 +243,7 @@ describe('PostsService - setComment', () => {
     });
 
     it('[TC1-score] Bình luận chấm điểm thành công', async () => {
-        mockPrisma.user.findFirst.mockResolvedValue(mockActiveUser);
+        mockPrisma.user.findFirst.mockResolvedValue({ ...mockActiveUser, role: 'GV' });
         mockPrisma.post.findUnique.mockResolvedValue(mockPost);
         mockPrisma.block.findFirst.mockResolvedValue(null);
         mockPrisma.comment.create.mockResolvedValue(mockScoreComment);
@@ -280,6 +280,24 @@ describe('PostsService - setComment', () => {
             },
         });
         expect(mockEventsGateway.publishPostUpdate).not.toHaveBeenCalled();
+    });
+
+    it('[BUG-01] Học viên gửi score → NOT_ACCESS, không ghi comment', async () => {
+        mockPrisma.user.findFirst.mockResolvedValue(mockActiveUser); // role HV
+        mockPrisma.post.findUnique.mockResolvedValue(mockPost);
+
+        await expect(service.setComment('valid-token', 'post-1', 0, 20, undefined, '100'))
+            .rejects.toMatchObject({ code: ResponseCode.NOT_ACCESS });
+        expect(mockPrisma.comment.create).not.toHaveBeenCalled();
+    });
+
+    it.each(['abc', '-9999', '101', '1e3'])('[BUG-01] GV gửi score không hợp lệ "%s" → INVALID_PARAMETER_VALUE', async (bad) => {
+        mockPrisma.user.findFirst.mockResolvedValue({ ...mockActiveUser, role: 'GV' });
+        mockPrisma.post.findUnique.mockResolvedValue(mockPost);
+
+        await expect(service.setComment('valid-token', 'post-1', 0, 20, undefined, bad))
+            .rejects.toMatchObject({ code: ResponseCode.INVALID_PARAMETER_VALUE });
+        expect(mockPrisma.comment.create).not.toHaveBeenCalled();
     });
 
     /**
