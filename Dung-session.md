@@ -15,7 +15,22 @@ Quy ước: `[ ]` chưa làm · `[x]` đã xong.
   - `change_password` trả `{ token }` mới và vô hiệu token cũ.
   - `get_list_posts` bắt buộc token (thiếu → 9998); bình luận tối đa 500 ký tự (1004); thiếu trường → 1002.
   - Chấm xong tạo thông báo `post_graded` / `post_grading_failed`; `get_post` của bài nộp trả thêm `grading_status`, `grading_error`.
-- **Test lần cuối (20/12/2026):** media server `unittest` 34 OK · backend Jest 46 suite, 578 test PASS (2 skipped) · frontend Vitest 15 file, 135 test PASS · `tsc --noEmit`, `vite build`, `nest build` đều qua. Đã chạy thật backend + media server GVHMR: đăng ký → bị chặn khi chưa xác minh → xác minh → đăng nhập; đổi mật khẩu làm token cũ hết hiệu lực; nộp video thật ra điểm sau khoảng 70 giây và có thông báo; nộp file giả báo lỗi tiếng Việt và có thông báo. **Lưu ý:** trên máy Dũng, Node thỉnh thoảng tự thoát mã `0xC0000005` khi Vitest mở nhiều worker (mỗi lần một file khác, chạy lại là qua); chưa tìm ra nguyên nhân.
+- **Test lần cuối (20/12/2026):** media server `unittest` 34 OK · backend Jest 46 suite, 592 test PASS (2 skipped) · frontend Vitest 16 file, 136 test PASS · `tsc --noEmit`, `vite build`, `nest build` đều qua. Đã chạy thật backend + media server GVHMR: đăng ký → bị chặn khi chưa xác minh → xác minh → đăng nhập; đổi mật khẩu làm token cũ hết hiệu lực; nộp video thật ra điểm sau khoảng 70 giây và có thông báo; nộp file giả báo lỗi tiếng Việt và có thông báo. **Lưu ý:** trên máy Dũng, Node thỉnh thoảng tự thoát mã `0xC0000005` khi Vitest mở nhiều worker (mỗi lần một file khác, chạy lại là qua); chưa tìm ra nguyên nhân.
+
+---
+
+## A2. Đối chiếu với `20261_Mô tả tổng quan đề tài-BTL_I.pptx` (sửa thêm 20/12)
+
+- **Đã sửa cho đúng đề:**
+  - Tự chèn hashtag khóa học `#khoahoc_<8 ký tự đầu id GV>` và bài tập `#baitap_<8 ký tự đầu id bài mẫu>` vào đầu bài của GV và bài nộp của HV (không nhân đôi khi sửa bài). FE: bấm hashtag để tìm các bài cùng khóa/bài tập. Bài mẫu cũ trong DB local chưa có hashtag và không sửa được nữa vì đã có bài nộp.
+  - Bài đăng tối đa 500 từ (`add_post`, `edit_post` → 1004). Khóa học tối đa 500 HV (`set_request_course`, `set_approve_enrollment` → 1009).
+  - Chặn giữa GV và HV: HV không còn là người học khóa đó, yêu cầu chờ duyệt cũng bị bỏ.
+  - Đăng nhập ở máy khác: máy cũ nhận ngay sự kiện socket `logged_in_elsewhere`, tự thoát và báo ở màn đăng nhập.
+- **Còn lệch đề, cần nhóm quyết định:**
+  - [ ] Slide 29 "HV sửa, xóa được bài; GV thì không": code đang ngược lại (`edit_post` chỉ cho GV, FE không có nút sửa/xóa bài nộp của HV). Đổi sẽ ảnh hưởng chấm điểm nên chưa đổi.
+  - [ ] Slide 25 "ghép hai video thành một": mới hiển thị hai video cạnh nhau, chưa ghép thành một file bằng ffmpeg.
+  - [ ] Slide 31 "âm push có tiếng nói": chỉ có bật/tắt âm thanh.
+  - [ ] Slide 4 và 8: đề nói Firebase, YOLO26x/ViTPose và ghép hai góc bằng tối ưu phi lồi; project dùng Socket.IO, MediaPipe/GVHMR và chấm từng góc. Bình luận giới hạn 500 ký tự (chặt hơn đề: 500 từ).
 
 ---
 
