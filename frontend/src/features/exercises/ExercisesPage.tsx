@@ -63,6 +63,7 @@ export function ExercisesPage() {
                     <PostItem
                         key={`${post.id}:${post.described}:${post.videos.map((v) => v.url).join()}`}
                         post={post}
+                        manage={false}
                         extra={
                             <div className="row">
                                 <AppButton variant="secondary" onClick={() => setEditing(post)}>

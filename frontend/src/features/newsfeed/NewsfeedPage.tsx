@@ -6,7 +6,7 @@ import { can } from '../../shared/permissions/permissions';
 import { checkNewItems, listPosts } from '../../shared/posts/api';
 import { useSession } from '../../shared/session/session';
 import { AppButton, ListStatus, PageHeader, PullToRefresh } from '../../shared/ui';
-import { EditPostButton, ExerciseEditor } from './ExerciseEditor';
+import { ExerciseEditor } from './ExerciseEditor';
 import { useRealtimeEvent } from '../realtime';
 import { PAGE_SIZE } from '../../config';
 
@@ -70,9 +70,7 @@ export function NewsfeedPage() {
                 )}
                 <div className="list">
                     {list.items.map((post) => (
-                        <PostItem key={post.id} post={post} extra={canManage && post.canEdit && post.author.id === userId
-                            ? <EditPostButton post={post} onDone={list.refresh} />
-                            : undefined} />
+                        <PostItem key={post.id} post={post} />
                     ))}
                 </div>
                 <ListStatus {...list} count={list.items.length} emptyMessage="Chưa có bài viết." onRetry={list.refresh} onLoadMore={list.loadMore} />

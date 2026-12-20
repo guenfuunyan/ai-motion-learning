@@ -22,6 +22,7 @@ export function ExerciseForm({ exercise, onDone, onCancel, embedded, onBusyChang
     const [error, setError] = useState('');
     const videos = useVideoSelection(() => setError(''));
     const length = textLength(described);
+    const submission = Boolean(exercise?.exerciseId); // bài nộp của HV, sửa bằng cùng form với bài mẫu
 
     async function submit(event: FormEvent) {
         event.preventDefault();
@@ -48,7 +49,7 @@ export function ExerciseForm({ exercise, onDone, onCancel, embedded, onBusyChang
 
     return (
         <form className={embedded ? 'exercise-form' : 'card exercise-form'} onSubmit={submit}>
-            {!embedded && <h2>{exercise ? 'Sửa bài tập' : 'Tạo bài tập'}</h2>}
+            {!embedded && <h2>{exercise ? (submission ? 'Sửa bài nộp' : 'Sửa bài tập') : 'Tạo bài tập'}</h2>}
             <div className="field">
                 <div className="label-row">
                     <label htmlFor={id}>Mô tả động tác</label>
@@ -56,8 +57,9 @@ export function ExerciseForm({ exercise, onDone, onCancel, embedded, onBusyChang
                 </div>
                 <textarea id={id} name="described" rows={3} value={described} disabled={busy} onChange={(event) => setDescribed(event.target.value)} />
             </div>
-            <VideoFields selection={videos} legend="Video bài mẫu" currentVideos={exercise?.videos.map((video) => video.url)} disabled={busy} />
+            <VideoFields selection={videos} legend={submission ? 'Video bài nộp' : 'Video bài mẫu'} currentVideos={exercise?.videos.map((video) => video.url)} disabled={busy} />
             {busy && (videos.left || videos.right) && <UploadProgress percent={percent} />}
+            {submission && <small>Đổi video thì bài nộp sẽ được chấm lại.</small>}
             <ErrorBanner message={error} />
             <div className="row end">
                 <AppButton variant="secondary" disabled={busy} onClick={onCancel}>Hủy</AppButton>

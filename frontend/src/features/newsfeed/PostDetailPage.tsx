@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { errorMessage, isNetworkError } from '../../shared/api/errors';
 import type { PostSummary } from '../../shared/api/types';
 import { readCache, writeCache } from '../../shared/cache/cache';
@@ -16,6 +16,7 @@ import { useRealtimeEvent } from '../realtime';
 
 function PostDetail({ postId }: { postId: string }) {
     const { userId, role, token } = useSession()!;
+    const navigate = useNavigate();
     const [post, setPost] = useState<PostSummary>();
     const [error, setError] = useState('');
     const [version, setVersion] = useState(0);
@@ -74,7 +75,7 @@ function PostDetail({ postId }: { postId: string }) {
             <ErrorBanner message={error} onRetry={refresh} />
             {!post && !error && <Loading />}
             {post && (
-                <PostItem post={post} extra={visible ? (
+                <PostItem post={post} onDeleted={() => navigate('/feed', { replace: true })} extra={visible ? (
                     <>
                         {authorToCheck && eligibleAuthor === authorToCheck && <SubmitExerciseButton exercise={post} teacherId={authorToCheck} />}
                         {post.exerciseId && (

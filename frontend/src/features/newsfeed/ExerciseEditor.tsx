@@ -8,7 +8,7 @@ export function ExerciseEditor({ exercise, onDone, onClose }: { exercise?: PostS
     const dismiss = () => { if (!busy) onClose(); };
 
     return (
-        <Modal title={exercise ? 'Sửa bài tập' : 'Tạo bài tập'} onClose={dismiss}>
+        <Modal title={exercise ? (exercise.exerciseId ? 'Sửa bài nộp' : 'Sửa bài tập') : 'Tạo bài tập'} onClose={dismiss}>
             <ExerciseForm exercise={exercise} onDone={onDone} onCancel={dismiss} onBusyChange={setBusy} embedded />
         </Modal>
     );

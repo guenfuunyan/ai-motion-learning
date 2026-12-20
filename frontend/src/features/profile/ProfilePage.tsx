@@ -41,15 +41,12 @@ function ProfilePosts({ profile }: { profile: Profile }) {
     useRealtimeEvent('reconnected', () => {
         if (list.loading || list.loadingMore || list.error) list.revalidate();
     });
-    const { SubmitExerciseButton, EditPostButton } = integration;
+    const { SubmitExerciseButton } = integration;
     return (
         <>
             <h2>Bài viết</h2>
             <div className="list">
                 {list.items.map((post) => {
-                    // Không dùng post.canEdit: khi GV xem trang người khác, server tính can_edit theo chủ trang.
-                    const mine = post.author.id === session.userId && post.canEdit;
-                    const editable = mine && can(session.role, 'manageExercise'); // server chỉ cho GV sửa
                     const submittable =
                         profile.role === 'GV' && !post.exerciseId && profile.isRelated && can(session.role, 'submitExercise');
                     return (
@@ -57,11 +54,9 @@ function ProfilePosts({ profile }: { profile: Profile }) {
                             key={post.id}
                             post={post}
                             extra={
-                                <>
-                                    {submittable && SubmitExerciseButton && <SubmitExerciseButton exercise={post} teacherId={profile.id} />}
-                                    {editable && EditPostButton && <EditPostButton post={post} onDone={list.refresh} />}
-                                    {editable && !EditPostButton && !post.exerciseId && <Link to="/exercises">Sửa trong Quản lý bài tập</Link>}
-                                </>
+                                submittable && SubmitExerciseButton
+                                    ? <SubmitExerciseButton exercise={post} teacherId={profile.id} />
+                                    : undefined
                             }
                         />
                     );
