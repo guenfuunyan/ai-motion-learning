@@ -19,6 +19,7 @@ const mockUser = {
     token: 'mock-token',
     height: null,
     status: UserStatus.ACTIVE,
+    verified: true,
     online: false,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -39,6 +40,7 @@ describe('AuthService', () => {
                         findByPhonenumber: jest.fn(),
                         findByToken: jest.fn(),
                         updateToken: jest.fn(),
+                        markVerified: jest.fn(),
                         create: jest.fn(),
                         update: jest.fn(),
                     },
@@ -110,8 +112,26 @@ describe('AuthService', () => {
                 uuid: 'uuid-123',
             });
             expect(result).toEqual({ verifyCode: '123456' });
+            // Tài khoản mới ở trạng thái chưa xác minh
             // eslint-disable-next-line @typescript-eslint/unbound-method
-            expect(usersService.create).toHaveBeenCalled();
+            expect(usersService.create).toHaveBeenCalledWith(expect.anything(), { verified: false });
+        });
+
+        it('hides the verify code when EXPOSE_VERIFY_CODE=false', async () => {
+            usersService.findByPhonenumber.mockResolvedValue(null);
+            verificationService.generateAndStoreCode.mockResolvedValue('123456');
+            process.env.EXPOSE_VERIFY_CODE = 'false';
+            try {
+                const result = await service.signup({
+                    phonenumber: '0901234567',
+                    password: 'password123',
+                    role: UserRole.HV,
+                    uuid: 'uuid-123',
+                });
+                expect(result).toEqual({});
+            } finally {
+                delete process.env.EXPOSE_VERIFY_CODE;
+            }
         });
     });
 
@@ -183,6 +203,22 @@ describe('AuthService', () => {
             });
             // eslint-disable-next-line @typescript-eslint/unbound-method
             expect(usersService.updateToken).toHaveBeenCalledWith(mockUser.id, 'mock-token', true);
+        });
+
+        it('rejects an unverified account with USER_NOT_VALIDATED and issues no token', async () => {
+            usersService.findByPhonenumber.mockResolvedValue({ ...mockUser, verified: false });
+            await expect(
+                service.login({ phonenumber: '0901234567', password: 'password123', devtoken: 'dev-tok' }),
+            ).rejects.toMatchObject({ code: ResponseCode.USER_NOT_VALIDATED });
+            // eslint-disable-next-line @typescript-eslint/unbound-method
+            expect(usersService.updateToken).not.toHaveBeenCalled();
+        });
+
+        it('does not reveal that an account is unverified when the password is wrong', async () => {
+            usersService.findByPhonenumber.mockResolvedValue({ ...mockUser, verified: false });
+            await expect(
+                service.login({ phonenumber: '0901234567', password: 'wrong-pass', devtoken: 'dev-tok' }),
+            ).rejects.toMatchObject({ code: ResponseCode.INVALID_PARAMETER_VALUE });
         });
     });
 
@@ -279,6 +315,8 @@ describe('AuthService', () => {
             });
 
             expect(result).toEqual({ id: mockUser.id, token: 'mock-token' });
+            // eslint-disable-next-line @typescript-eslint/unbound-method
+            expect(usersService.markVerified).toHaveBeenCalledWith(mockUser.id);
             // eslint-disable-next-line @typescript-eslint/unbound-method
             expect(usersService.updateToken).toHaveBeenCalledWith(mockUser.id, 'mock-token');
         });

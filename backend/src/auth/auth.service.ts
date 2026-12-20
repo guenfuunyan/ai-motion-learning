@@ -31,17 +31,19 @@ export class AuthService implements IAuthActions, IVerificationActions {
             throw new ApiException(ResponseCode.USER_EXISTED, 'User existed');
         }
 
-        await this.usersService.create({
-            phonenumber: dto.phonenumber,
-            password: dto.password,
-            role: dto.role,
-        });
+        // Chưa xác minh thì chưa đăng nhập được (xem login)
+        await this.usersService.create(
+            {
+                phonenumber: dto.phonenumber,
+                password: dto.password,
+                role: dto.role,
+            },
+            { verified: false },
+        );
 
         const verifyCode = await this.verificationService.generateAndStoreCode(dto.phonenumber);
 
-        return {
-            verifyCode: verifyCode,
-        };
+        return this.codeResponse(verifyCode);
     }
 
     async login(dto: LoginDto) {
@@ -68,6 +70,12 @@ export class AuthService implements IAuthActions, IVerificationActions {
             throw new ApiException(
                 ResponseCode.INVALID_PARAMETER_VALUE,
                 'Mật khẩu không chính xác',
+            );
+        }
+        if (!user.verified) {
+            throw new ApiException(
+                ResponseCode.USER_NOT_VALIDATED,
+                'Tài khoản chưa xác minh. Hãy nhập mã xác minh trước khi đăng nhập.',
             );
         }
         if (isLegacyPassword(user.password)) {
@@ -122,17 +130,21 @@ export class AuthService implements IAuthActions, IVerificationActions {
         if (existingCode) {
             const elapsed = Date.now() - existingCode.createdAt.getTime();
             if (elapsed < 120_000) {
-                return {
-                    verifyCode: existingCode.code,
-                };
+                return this.codeResponse(existingCode.code);
             }
         }
 
         const verifyCode = await this.verificationService.generateAndStoreCode(phonenumber);
 
-        return {
-            verifyCode: verifyCode,
-        };
+        return this.codeResponse(verifyCode);
+    }
+
+    /**
+     * Chưa có kênh gửi mã (SMS) nên mặc định trả mã trong response để demo.
+     * Đặt EXPOSE_VERIFY_CODE=false khi đã có kênh gửi: response không còn chứa mã.
+     */
+    private codeResponse(code: string): { verifyCode?: string } {
+        return process.env.EXPOSE_VERIFY_CODE === 'false' ? {} : { verifyCode: code };
     }
 
     async checkVerifyCode(dto: CheckVerifyCodeDto) {
@@ -161,6 +173,7 @@ export class AuthService implements IAuthActions, IVerificationActions {
 
         await this.verificationService.deleteCodes(dto.phonenumber);
 
+        await this.usersService.markVerified(user.id);
         const token = this.tokenService.generateToken();
         await this.usersService.updateToken(user.id, token);
 

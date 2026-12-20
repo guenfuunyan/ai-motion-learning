@@ -32,6 +32,8 @@ model User {
   token          String?         @db.VarChar
   height         String?         @db.VarChar
   status         UserStatus      @default(ACTIVE)
+  // false từ lúc đăng ký đến khi nhập đúng mã xác minh; tài khoản có sẵn mặc định true
+  verified       Boolean         @default(true)
   online         Boolean         @default(false)
   createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz

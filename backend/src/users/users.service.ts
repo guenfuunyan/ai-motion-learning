@@ -16,7 +16,7 @@ export class UsersService implements IUserQuery, IUserCommand {
         private readonly searchService: SearchService,
     ) {}
 
-    async create(createUserDto: CreateUserDto): Promise<User> {
+    async create(createUserDto: CreateUserDto, options?: { verified?: boolean }): Promise<User> {
         const existingUser = await this.prisma.user.findUnique({
             where: { phonenumber: createUserDto.phonenumber },
         });
@@ -29,6 +29,7 @@ export class UsersService implements IUserQuery, IUserCommand {
             data: {
                 phonenumber: createUserDto.phonenumber,
                 password: hashPassword(createUserDto.password),
+                ...(options?.verified === undefined ? {} : { verified: options.verified }),
                 role: createUserDto.role,
                 username: createUserDto.username,
                 avatar: createUserDto.avatar,
@@ -126,6 +127,10 @@ export class UsersService implements IUserQuery, IUserCommand {
             where: { id },
         });
         await this.searchService.removeUser(id);
+    }
+
+    async markVerified(userId: string): Promise<void> {
+        await this.prisma.user.update({ where: { id: userId }, data: { verified: true } });
     }
 
     async updateToken(userId: string, token: string | null, online?: boolean): Promise<void> {

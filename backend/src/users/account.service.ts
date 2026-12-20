@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service.ts';
 import { User, UserStatus } from '@prisma/client';
 import { ApiException } from '../common/exceptions/api.exception.ts';
@@ -59,12 +60,14 @@ export class AccountService {
             );
         }
 
+        // Token mới thay token cũ: ai đang giữ token cũ (kể cả bị lộ) bị đăng xuất ngay
+        const token = randomUUID();
         await this.prisma.user.update({
             where: { id: user.id },
-            data: { password: hashPassword(newPassword) },
+            data: { password: hashPassword(newPassword), token },
         });
 
-        return {};
+        return { token };
     }
 
     checkNewVersion(user: User, lastUpdate: string) {
