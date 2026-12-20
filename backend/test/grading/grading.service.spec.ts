@@ -216,10 +216,24 @@ describe('GradingService', () => {
         });
         const zip = { buffer: Buffer.from([0x50, 0x4b, 3, 4, 0, 0]) } as Express.Multer.File;
 
+        const savedMode = process.env.GRADING_MODE;
         beforeEach(() => {
+            process.env.GRADING_MODE = 'client';
             prisma.user.findFirst.mockResolvedValue(student);
             prisma.post.findUnique.mockResolvedValue(submission());
             prisma.post.updateMany.mockResolvedValue({ count: 1 });
+        });
+        afterAll(() => {
+            if (savedMode === undefined) delete process.env.GRADING_MODE;
+            else process.env.GRADING_MODE = savedMode;
+        });
+
+        it('chế độ server: học viên không được tự gửi điểm', async () => {
+            process.env.GRADING_MODE = 'server';
+            expect(await code(service.submitGradingResult('st', 'p1', { score: '100' }))).toBe(
+                ResponseCode.NOT_ACCESS,
+            );
+            expect(prisma.post.updateMany).not.toHaveBeenCalled();
         });
 
         it('chỉ chủ bài được gửi kết quả', async () => {
