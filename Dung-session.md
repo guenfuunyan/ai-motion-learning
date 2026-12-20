@@ -1,74 +1,66 @@
-# Dung-session – tiếp nhận BE2 (Backend Realtime Stability) và A0.8 (AI 3D)
+# Dung-session — việc cần sửa phần web (FE, BE)
 
-Ngày: 18/12/2026. Nhánh: `Cong-fix-backend-realtime-stability-v2` (HEAD `636a400`). Mọi thay đổi bên dưới **chưa commit, chưa push** (còn nằm trong working tree).
-Cách làm: 1 phiên chính + 2 subagent (Backend trong `backend/`, Frontend trong `frontend/`). Lead tự chạy lại toàn bộ test và đọc diff bảo mật, không chỉ tin báo cáo của subagent.
+Ngày: 20/12/2026. Nhánh: `dung-test-and-fix-bug`. Phần cũ (bàn giao BE2 ngày 18/12) đã bỏ khỏi file này, vẫn xem được bằng `git log -- Dung-session.md`. Riêng mục **D (AI)** giữ nguyên theo yêu cầu, chỉ thêm một ghi chú cập nhật ở đầu mục.
 
-Quy ước: **VERIFIED** = có lệnh/log chạy thật; **FIXED** = đã sửa và có test, chưa merge; **OPEN** = phát hiện, chưa sửa; **NEED-CONFIRMATION** = cần BE Lead/giảng viên quyết; **BLOCKED**; **NOT TESTED**.
-
----
-
-## A. Tóm tắt
-
-- **Backend:** build PASS; Jest 40 suites, 507 PASS, 2 skipped, 0 FAIL (đo lại sau khi sửa). Đã vá hai lỗ hổng nặng nhất trong working tree (xem C). Chưa thể kiểm thử trên PostgreSQL thật vì Docker daemon không chạy; mọi kết luận về transaction/concurrency chỉ là đọc code và test mock.
-- **Frontend:** typecheck PASS; Vitest 15 files, 121 PASS. Đã nối token vào `/users*` và `delete_post`. Chưa chạy với backend thật.
-- **AI 3D:** A0.8 **vẫn BLOCKED**. Không tải weights/SMPL, không chạy inference 3D. Đã đọc license công khai (xem D và `docs/be2/AI3D_ASSET_LICENSE_MATRIX.md`). Theo yêu cầu người dùng đã dựng môi trường GVHMR trong WSL2 (torch + CUDA chạy trên RTX 4070, import OK, chưa nạp model).
-- **Rủi ro lớn nhất:**
-  1. `GET /users` từng trả `password` (plaintext) và `token` của mọi người không cần đăng nhập, `POST/PATCH/DELETE /users` cũng không có xác thực (đã vá, chờ BE Lead xác nhận hợp đồng).
-  2. `get_verify_code` + `check_verify_code` có thể chiếm tài khoản đang đăng xuất không cần mật khẩu (SEC-05/06, kết luận từ đọc code, chưa chạy end-to-end).
-  3. Credential Cloudinary thật nằm trong lịch sử `main` cục bộ (chưa thấy trên `origin`), cần rotate.
-- **Việc cần xử lý ngay (người, không phải code):** BE Lead xác nhận hợp đồng mới; đặt `ADMIN_PHONES`; quyết định về verifyCode và hash mật khẩu; chủ Cloudinary rotate key.
-
-### Điểm không khớp giữa bàn giao và thực tế
-
-| Bàn giao nói | Thực tế |
-|---|---|
-| Branch `Cong-fix-backend-realtime-stability` | Không tồn tại. Chỉ có `...-stability-v2` (local và origin). Các commit BE2 (`475d033`, `e459b2d`, `5040cfb`, `636a400`) có đủ ở v2 |
-| Backend 414 PASS | Đo được 37 suites / 402 PASS / 2 skipped trước khi sửa (38 suites trong báo cáo A2). Chưa giải thích được chênh 1 suite / 12 test |
-| Frontend 68/68 PASS (A2); 84/84 (tài liệu cũ) | Sau `npm ci`: 14 files / 109 PASS trước khi sửa. Ban đầu cả 14 file **không chạy được** vì `socket.io-client` chưa cài |
-| BE2-014 "VERIFIED, phải nộp đủ 2 video" | Đề gốc (slide 6) yêu cầu cho phép nộp **1 video**. Hai nguồn mâu thuẫn, chuyển thành NEED-CONFIRMATION |
-| Sửa/xóa comment "chưa xác nhận endpoint" | Đề (slide 27) quy định chủ comment không sửa được, chủ bài không xóa được comment: không cần endpoint |
-| `main` local | Lệch với `origin/main` (ahead 32, behind 32). Không động tới |
+Quy ước: `[ ]` chưa làm · `[x]` đã xong. Bằng chứng, cách tái hiện và ảnh chụp của từng lỗi nằm trong báo cáo test `bao-cao-test-sonnet-5.5.md` (thư mục `ai-motion-test-kit` trên máy Dũng, không nằm trong repo); mã lỗi `BUG-xx` bên dưới trùng với báo cáo đó.
 
 ---
 
-## B. Repository
+## A. Trạng thái
 
-- Remote: `origin` GitHub. Working tree sạch trước khi bắt đầu (chỉ `Dung-session.md` trống chưa track).
-- Backend NestJS + Prisma/PostgreSQL (`backend/`), Frontend React/TS/Vite (`frontend/`), Media server FastAPI (có **hai bản khác nhau**: `media-grading-server/` ở gốc và `backend/media-grading-server/`; chưa xác định bản chuẩn).
-- Không có checkpoint/weights/SMPL nào được track (`git ls-files`). `backend/media-grading-server/app/gvhmr_runner.py` chỉ là script gọi GVHMR bên ngoài.
-- Môi trường cài thêm (bị `.gitignore`): `npm ci` cho `backend/` và `frontend/`; `prisma generate` với `DATABASE_URL` giả `localhost/audit_placeholder` (không kết nối DB).
-- Tài liệu: `docs/be2/*` đã có. Thêm mới: `SECURITY_AUDIT.md`, `AI3D_ASSET_LICENSE_MATRIX.md`. `KNOWN_ISSUES.md` và `TEST_REPORT.md` được thêm mục cập nhật 18/12.
-- `npm run lint:check`: 306 lỗi, 155 cảnh báo có từ trước (phần lớn prettier/CRLF và `unbound-method` trong test). Vì `prestart` gọi lint nên `npm start` có thể bị chặn; chưa phân loại lỗi do môi trường hay do code.
+- **Đã sửa và có test:** BUG-01 (giả mạo điểm: `set_comment` chỉ GV, điểm 0–100; `submit_grading_result` bị chặn ở chế độ server), BUG-02 (`regrade_post` chỉ GV chủ bài mẫu và chỉ áp dụng cho bài nộp), BUG-03 (GV bị chặn không còn trong `/feed`).
+- **Đã có điểm thật:** media server chấm bằng MediaPipe + DTW (`GRADING_ENGINE=pose2d`, mặc định) hoặc GVHMR 3D (`GRADING_ENGINE=gvhmr`, WSL2 + GPU). Cả hai đã chạy qua backend và giao diện.
+- **Test đã chạy:** media server `python -m unittest discover -s tests` (34 test OK); backend `GRADING_MODE=client npx jest --runInBand test/posts test/grading` (214 PASS, 2 skipped). **Chưa chạy** toàn bộ Jest, Vitest, `npm run build` hay lint của repo trong lần này.
+- **Chưa sửa:** mọi mục ở B, C, E, F bên dưới.
 
 ---
 
-## C. Backend: BE2-REVIEW-01 đến 08
+## B. Backend cần sửa (`backend/`)
 
-Chi tiết từng dòng và file:dòng: `docs/be2/SECURITY_AUDIT.md`.
+### Mức Cao
 
-| ID | Issue | Severity | Root cause | Evidence | Proposed fix | Status |
-|---|---|---|---|---|---|---|
-| REVIEW-01 | Credential Cloudinary trong lịch sử Git | P1 | `media.service.ts` từng có `\|\| '<giá trị thật>'` cho cloud name/key/secret | Lead tái lập: có ở `d42b3de`, `1d4c7df` (chỉ trên `main` cục bộ); `7a19c54` trên origin đã bị thay bằng marker `***REMOVED***`; HEAD sạch, `.env.example` trống. `NOI-CODE.md` nói giá trị từng ở repo `beta` (không có trên máy này) | Rotate key/secret (chủ Cloudinary), rà log dùng, quản lý env, bật secret scanning; dọn lịch sử bằng `git filter-repo` nếu BE Lead duyệt. **Chưa làm bước nào, không in giá trị** | OPEN |
-| REVIEW-02 | `/users*` và `/delete_post` không xác thực / IDOR | **P0** (`/users`), P1 (`delete_post`) | Controller không có guard; `findAll` select cả `password`, `token`; `deletePost(id)` không biết người gọi | `users.controller.ts`, `posts.controller.ts`; test mới `users.access-control.spec.ts`, `delete-post.spec.ts`; kiểm tra đột biến (bỏ guard) làm 32 test fail | `TokenGuard` nhận thêm `Authorization: Bearer`; `AdminGuard`; bỏ credential khỏi response; chủ bài hoặc admin mới xóa | FIXED, **NEED-CONFIRMATION** (đổi hợp đồng: client cũ gọi không token nhận 401) |
-| REVIEW-03 | Quyền Admin | P1 | Không có role admin; signup cho client tự chọn `GV` (đề cho phép), nhưng nhiều route dùng `role==='GV'` như quyền admin | SEC-04: `user_id` của notification, saved search, block list, get_post, get_comment, get_list_posts, get_list_students, get_requested_enrollment, get_list_reports mở cho mọi GV tự đăng ký | Admin = `phonenumber` thuộc `ADMIN_PHONES` (fail-closed khi trống), áp cho `/users*` và `delete_post`. Các route SEC-04 **chưa đổi** | `/users*`, `delete_post` FIXED; SEC-04 NEED-CONFIRMATION |
-| REVIEW-04 | Transaction và concurrency | P2 | `$transaction` chỉ ở 4 nơi (chat Serializable, approve enrollment, set_read_notification, set_comment văn bản). `add_post`, `edit_post`, `delete_post`, `regrade_post`, `set_devtoken` ghi nhiều bản ghi ngoài transaction. `like_post` dùng so sánh-và-thử-lại trên mảng `likeIds` (tối đa 8 lần) | SEC-16. Test hiện chỉ mock Prisma | Bọc ghi nhiều bước bằng transaction; test trên PostgreSQL thật khi Docker chạy | OPEN, NOT TESTED trên DB thật |
-| REVIEW-05 | Idempotency Socket.IO | P2 | Event `send` ghi `Message` nhưng không có idempotency key hay ack trả `messageId` | SEC-15. `deletemessage` lặp lại vô hại | Client sinh `clientMsgId`, unique `(sender, clientMsgId)`, server trả ack; cần quyết định contract | OPEN / NEED-CONFIRMATION |
-| REVIEW-06 | Media cleanup và xử lý lỗi | P2 | Thumbnail dọn tạm trong `finally` (tốt) nhưng không quét lại sau crash; `fetch` không timeout; không có API xóa media; upload multipart không giới hạn dung lượng, chạy trước kiểm token (SEC-08); `main.ts` không có `unhandledRejection` hay `enableShutdownHooks` | SEC-17, SEC-08. Thêm SEC-03: `videoId` công khai chèn được đường dẫn gọi media server kèm API key (đã thử cô lập) | SEC-03 FIXED (whitelist `^[A-Za-z0-9_-]{1,128}$`, 10 test); còn lại OPEN |
-| REVIEW-07 | E2E Backend–Frontend | P2 | Chưa có môi trường cô lập | Docker daemon không chạy; không chạy browser E2E | Dựng Docker + dữ liệu demo rồi chạy lại 12 kịch bản E2E | NOT TESTED |
-| REVIEW-08 | FCM token và thiết bị | P2 | Dùng endpoint FCM legacy, không đọc lỗi từng token nên token chết không bị xóa; không có chỗ nào xóa `Device`; logout không xóa device; cùng `devToken` có thể còn ở 2 user; FE chưa gọi `set_devtoken` (chỉ gửi UUID thiết bị lúc login) | SEC-14, đọc code FE `shared/session/device.ts` | Xóa/gán lại token khi logout và đổi tài khoản; xóa token khi FCM trả lỗi; chuyển sang FCM HTTP v1 | NEED-CONFIRMATION |
+- [ ] **BUG-04 — mật khẩu lưu plaintext.** Băm bằng `bcrypt` hoặc `argon2` ở `signup`, `change_password`; so sánh bằng hàm verify; tài khoản cũ nâng cấp khi đăng nhập thành công. *Kiểm lại:* `SELECT password FROM users` không còn mật khẩu rõ sau khi đăng nhập.
+- [ ] **BUG-05 — xác minh tài khoản bị vô hiệu.** `signup` trả sẵn `verifyCode`; đăng nhập được khi chưa xác minh; sau đó `check_verify_code` trả 9996. Thêm trạng thái chưa xác minh chặn `login`; chỉ trả mã khi không phải production. Cần BE Lead chốt kênh gửi mã. *Kiểm lại:* signup → login ngay phải bị từ chối.
 
-### Phát hiện bổ sung (ngoài 8 mục, cùng nguồn `SECURITY_AUDIT.md`)
+### Mức Trung bình
 
-| ID | Nội dung | Mức | Trạng thái |
-|---|---|---|---|
-| SEC-05/06 | `signup` và `get_verify_code` trả `verifyCode` trong response; mã không hết hạn, không giới hạn thử. Tài khoản đang đăng xuất có thể bị chiếm không cần mật khẩu | P0 nếu ngoài demo | NEED-CONFIRMATION (đọc code, chưa chạy) |
-| SEC-07 | Mật khẩu lưu và so sánh plaintext, trái yêu cầu "dữ liệu privacy cần mã hóa" (đề slide 33). Đề xuất scrypt/bcrypt, nâng cấp trong suốt khi login thành công | P1 | OPEN |
-| SEC-09/10 | `set_comment` nhận `score` từ client và đăng nhân danh SystemBot; `regrade_post` không kiểm role/sở hữu/LOCKED | P1 | NEED-CONFIRMATION |
-| SEC-20 | Không giới hạn tần suất login/verify | P2 | OPEN |
+- [ ] **BUG-06 — yêu cầu ghi danh trùng và "chết".** `courses/courses.service.ts`: `setRequestCourse` (~304–353) phải kiểm đã ghi danh/đã có yêu cầu và trả mã "đã tồn tại"; `setApproveEnrollment` (~17–68) bắt lỗi unique (`P2002`), coi là thành công và xóa yêu cầu. Hiện bấm Duyệt báo "lỗi cơ sở dữ liệu" (1001).
+- [ ] **BUG-07 — không có thông báo khi chấm xong.** `/settings` hứa thông báo "có kết quả chấm điểm" nhưng không có code tạo. Khi `gradingStatus` sang `DONE` hoặc `FAILED` tạo `notification` cho chủ bài, theo `pushSetting.video`, mẫu ở `posts.service.ts` ~222–289.
+- [ ] **BUG-08 — đổi mật khẩu không thu hồi token.** `change_password` phải cấp token mới, trả về cho FE, vô hiệu token cũ (xem C4).
+- [ ] **BUG-09 — `get_list_posts` không cần token và `GET /videos/:id/stream` công khai.** Có thể là chủ ý; hỏi nhóm. Nếu không: bắt buộc token, khách chỉ thấy bài mẫu, stream dùng URL có chữ ký, hết hạn.
+- [ ] **Hiện lý do thật khi chấm lỗi.** `posts/posts.service.ts` ~1869–1874: mọi lỗi (video không có người, file hỏng, media server tắt, GVHMR hết thời gian) đều thành một câu "Hệ thống chấm điểm tạm thời không khả dụng", lý do thật chỉ nằm trong `console.error`. Lấy `error_summary` của media server, rút gọn và bỏ đường dẫn nội bộ, rồi đưa vào `failGrading`. *Kiểm lại:* nộp file giả → comment hệ thống nêu đúng nguyên nhân.
+- [ ] **Bài kẹt `GRADING` sau khi backend hoặc media server khởi động lại.** Media server khởi động lại thì job đang chạy thành `failed`; backend đang poll có thể đã chết cùng lúc. DB local hiện còn 2 bài `GRADING` (1 bài mẫu cũ, 1 bài e2e dở khi máy treo). Cần kiểm backend có quét khi khởi động không; nếu không, chuyển bài `GRADING` quá hạn sang `FAILED`.
+
+### Mức Thấp
+
+- [ ] **BUG-10** CORS `*` → giới hạn origin theo môi trường.
+- [ ] **BUG-11** Backend nhận video 4 s (FE đòi ≥ 10 s) và bình luận 5000 ký tự → kiểm ở backend.
+- [ ] **BUG-12** Sửa thông điệp/mã lỗi sai ngữ cảnh: `login` thiếu mật khẩu báo "ký tự đặc biệt"; `set_user_info` báo "chỉ chữ cái và gạch dưới" nhưng tên có dấu cách vẫn được nhận; trùng ghi danh trả 1001.
+- [ ] **BUG-14** Chat: sau khi xóa tin, "tin cuối" của hội thoại vẫn là tin đã xóa; xóa luôn thông báo "đã gửi tin nhắn" của tin đó.
+- [ ] **BUG-16** Danh sách tài khoản của Admin còn `SYSTEM_BOT` kèm nút Khóa; khóa bot có thể làm hỏng việc ghi điểm (chưa thử). Loại bot khỏi danh sách trả về.
+
+### Test và mã trùng
+
+- [ ] **Jest cũ phụ thuộc `.env`.** `backend/.env` đặt `GRADING_MODE=server` nên một số test cũ (ví dụ `add-post` ở chế độ client) fail nếu không chạy `GRADING_MODE=client`. Đặt biến này trong `beforeEach` của các spec liên quan (đã làm ở `test/grading/grading.service.spec.ts`) hoặc trong file setup của Jest.
+- [ ] **Hai bản media server.** `backend/media-grading-server/` là bản cũ, không dùng, và `app/grading.py` của nó **lỗi cú pháp** (hai câu lệnh trên một dòng, quanh dòng 168). Bản đang chạy là `media-grading-server/` ở gốc repo. Xóa hoặc đồng bộ bản kia để khỏi nhầm.
+
+---
+
+## C. Frontend cần sửa (`frontend/`)
+
+- [ ] **C1 — hiện trạng thái chấm.** FE không đọc `gradingStatus` hay `gradingError` ở chỗ nào (tìm trong `frontend/src` không có kết quả); người dùng chỉ thấy comment của "Hệ thống". Khi dùng GVHMR mỗi bài mất khoảng 1–2,5 phút nên cần thấy "Đang chấm…", "Chấm thất bại: lý do" và nút chấm lại cho GV chủ bài. Cần BE trả `gradingStatus` trong `get_post` (hiện không có) — thống nhất contract với BE trước.
+- [ ] **C2 — BUG-13.** Mỗi lần tìm kiếm gọi `search` và `get_saved_search` 2 lần, tạo 2 dòng trùng trong `search_histories`; tìm `#hashtag` không lưu lịch sử. Nghi do React StrictMode ở bản dev, **chưa kiểm bản build**: chạy `npm run build` rồi xem lại; chống trùng ở BE cho chắc.
+- [ ] **C3 — BUG-15.** Đổi "Video phải dài ít nhất 10 giây." thành "Video cần dài…" (dễ đọc nhầm "phải" là góc phải). Sau đăng nhập luôn về `/feed`, nên quay lại trang đang xin (lưu `redirect`).
+- [ ] **C4 — BUG-08 phía FE.** Sau `change_password`, lưu token mới và đăng nhập lại phiên hiện tại (chỉ làm khi BE xong B-BUG-08).
+- [ ] **C5 — BUG-14 phía FE.** Cập nhật xem trước "tin cuối" trong danh sách hội thoại sau khi xóa tin.
+- [ ] **C6 — BUG-16 phía FE.** Nếu BE chưa lọc, ẩn `SYSTEM_BOT` ở trang Admin → Tài khoản.
 
 ---
 
 ## D. AI 3D: AI-REVIEW-01 đến 07 (A0.8 = BLOCKED, giữ nguyên)
+
+> **Cập nhật 20/12/2026 (ghi thêm, bảng và đoạn bên dưới giữ nguyên như ngày 18/12):** GVHMR đã chạy thật. 5 checkpoint (GVHMR, HMR2, ViTPose, YOLOv8x, DPVO) đã tải về WSL2 `~/gvhmr-work/GVHMR`, SMPL/SMPL-X đặt từ bộ Dũng tự tải, `ffmpeg` và `unzip` đã có; media server có engine `GRADING_ENGINE=gvhmr` (`media-grading-server/app/gvhmr_engine.py`). Qua backend và giao diện, 5 bài nộp ra điểm 100, 57,76, 100, 80,95 và 15,5, gần trùng điểm MediaPipe nên 3D chưa cho thêm khả năng phân biệt trên bộ clip hiện có. Các dòng AI-04 (NOT RUN), "chưa có checkpoint" và "chưa nạp model" bên dưới đã lỗi thời. **Vẫn còn nguyên:** AI-01 (đăng ký Project Registration và điều khoản từng checkpoint do người phụ trách quyết), AI-06 (chưa có điểm giáo viên chấm tay để hiệu chỉnh `POSE_SCORE_SCALE`), AI-07, và giả định camera cố định (`-s`); `yolov8x.pt` là AGPL-3.0.
+
 
 | ID | Issue | Current status | Evidence | Permission requirement | Next action |
 |---|---|---|---|---|---|
@@ -101,85 +93,24 @@ Rủi ro license khác: YOLOv8 (Ultralytics) dùng **AGPL-3.0**; nếu tích h�
 
 ---
 
-## E. Kết quả test
+## E. Dữ liệu và môi trường local
 
-| Test suite | Previous | Current | Status | Evidence |
-|---|---|---|---|---|
-| Backend build (`npm run build`) | PASS (A2) | PASS trước và sau khi sửa | VERIFIED | chạy 2 lần |
-| Backend Jest `--runInBand` | 38 suites, 414 PASS, 2 skipped | Trước sửa 37 / 402 / 2 skipped; **sau sửa 40 / 507 / 2 skipped, 0 FAIL** | VERIFIED (lệch với báo cáo cũ chưa giải thích) | `npx jest --runInBand --silent`, lead chạy lại sau subagent |
-| Backend lint | không báo cáo | 306 lỗi / 155 cảnh báo (có từ trước); file src sửa mới 0 lỗi, `posts.service.ts` giữ nguyên 40 lỗi cũ | VERIFIED số liệu | `npm run lint:check`; số lỗi trước/sau từng file theo subagent |
-| Frontend typecheck | không báo cáo | FAIL ban đầu (thiếu `socket.io-client`) → PASS sau `npm ci` và sau sửa | VERIFIED | `npm run typecheck` |
-| Frontend Vitest `--maxWorkers=1` | 68 PASS / 9 files (A2); 84/84 (cũ) | Baseline 14 files / 109 PASS; **sau sửa 15 files / 121 PASS** | VERIFIED | lead chạy lại |
-| Test kiểm đột biến (bỏ guard, đổi `deletePost` về `auth:false`) | không có | Test mới FAIL đúng chỗ (32 test BE, 4 test FE), đã hoàn nguyên | VERIFIED theo subagent, lead không lặp | báo cáo subagent |
-| BE2-015 12/12, BE2-019 18/18, Reconnect 12/12 | PASS | **Không chạy lại** (cần Socket.IO thực/Chrome) | UNVERIFIED hiện tại | Jest `events.gateway.spec`, `post-updates.gateway.spec` PASS chỉ là test mock |
-| Media server API 35/35 | PASS | **Không chạy lại** (cần Python env) | UNVERIFIED hiện tại | |
-| PostgreSQL transaction/concurrency | NOT TESTED | NOT TESTED | NOT TESTED | Docker daemon không chạy |
-| E2E, FCM thật | NOT TESTED | NOT TESTED | NOT TESTED | |
+- [ ] **Dọn dữ liệu test trong DB local** (chưa dọn, mới chỉ đọc): bài mẫu `8f67139d-96db-4da0-9f5a-1ed96b5c096e` kẹt `GRADING`; bài `3e15fd49-0d6b-426d-98cb-04085eaf8313` có comment điểm giả (`100`, `5`, `abc`, `-9999`) nên giao diện hiện "Điểm: -9999"; yêu cầu ghi danh "chết" của HV Demo (BUG-06); các bài có nhãn `#e2e`, `#e2e-real`, `#e2e-gvhmr`, `#e2e-gvhmr2` (5 bài `FAILED` do sự cố treo máy), `#e2e-gvhmr3`; tài khoản test `0911111111`. Chọn cách dọn (qua API của sản phẩm hay dựng lại DB) trước khi test vòng sau.
+- [ ] **Sau mỗi lần khởi động lại máy:** bật Docker Desktop, `docker start aimotion-postgres aimotion-elasticsearch` (hai container đang `restart=no`; có thể cân nhắc `docker update --restart unless-stopped`), backend `npx nest start --watch` (không dùng `npm run start:dev`), frontend `npm run dev`, media server `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`.
+- [ ] **Chạy GVHMR cần giới hạn bộ nhớ WSL.** Đã tạo `C:\Users\dumbe\.wslconfig` (`memory=10GB`, `swap=4GB`) sau khi máy treo vì `vmmemWSL` chiếm 16–19 GB trên máy có giới hạn commit 36,7 GB. Máy khác cần cấu hình tương tự và đóng bớt Chrome khi chấm hàng loạt. Engine mặc định an toàn là `pose2d`.
 
 ---
 
-## F. Nhật ký thay đổi
+## F. Còn tồn từ rà soát 18/12 (chưa kiểm lại trong lần này)
 
-Đã đọc: `docs/be2/KNOWN_ISSUES.md`, `TEST_REPORT.md`, `NOI-CODE.md`, đề gốc pptx (47 slide), `backend/src/{auth,users,posts,events,devices,common,main.ts}`, `prisma/schema.prisma`, `frontend/src/{shared,features/admin}`, license công khai của GVHMR, SMPL, 4D-Humans, ViTPose, Ultralytics.
-
-**Backend (subagent BE, lead đã đọc diff):**
-- `common/guards/token.guard.ts`: nhận token ở `body.token` hoặc `Authorization: Bearer`.
-- `common/guards/admin.guard.ts` (mới): admin = số điện thoại trong `ADMIN_PHONES`; trống thì từ chối tất cả.
-- `users/users.controller.ts`, `users.service.ts`: `/users*` yêu cầu `TokenGuard` + `AdminGuard`, bỏ `password`/`token` khỏi mọi response.
-- `posts/posts.controller.ts`, `posts.service.ts`, `posts.interfaces.ts`: `delete_post` yêu cầu token; chủ bài hoặc admin; bài không tồn tại, id sai định dạng hoặc xóa song song trả `9992`.
-- `posts/media.service.ts`: whitelist `videoId`.
-- `.env.example`: thêm `ADMIN_PHONES=`.
-- Test: `users.access-control.spec.ts`, `delete-post.spec.ts`, `media-video-id.spec.ts` (mới); `users.controller.spec.ts` (đổi guard override có chủ đích).
-- Tài liệu: `docs/be2/SECURITY_AUDIT.md` (mới; lead sửa mục 8 theo kết quả tái lập credential).
-
-**Frontend (subagent FE):**
-- `shared/api/http.ts`: `auth: 'header'` gửi `Authorization: Bearer`, không đặt token vào body.
-- `features/admin/api.ts`, `shared/posts/api.ts`: `listAccounts`, `setAccountStatus`, `deletePost` dùng `auth: 'header'`.
-- Test: `api.test.ts` (+9, hai test cũ đổi có chủ đích), `admin.test.tsx` (mới, 3 test), `setup.ts` ghi thêm `headers`.
-- `NOI-CODE.md`: cập nhật bảng ô cắm và mục 9; lead sửa lại cho khớp `ADMIN_PHONES`.
-
-**Lead:** `docs/be2/AI3D_ASSET_LICENSE_MATRIX.md`, `SECURITY_AUDIT.md` mục 8, `KNOWN_ISSUES.md`, `TEST_REPORT.md`, file này.
-
-**Không thực hiện:** không rotate credential, không viết lại lịch sử Git, không migration, không đổi `signup`, không tải model, không chạy inference 3D, không commit, không push.
-
-**Chưa kiểm chứng được:** Nest khởi động thật với `AdminGuard` (DI qua `ConfigModule` có trong `UsersModule` nhưng chỉ test bằng override); hành vi PostgreSQL; media server, Elasticsearch, FCM thật.
-
----
-
-## G. Việc còn lại
-
-| Priority | Task ID | Task | Dependencies | Effort | Status |
-|---|---|---|---|---|---|
-| P0 | SEC-05/06 | Bỏ `verifyCode` khỏi response, thêm hết hạn và giới hạn thử, quyết định kênh gửi mã | BE Lead | 0,5–1 ngày | NEED-CONFIRMATION |
-| P0 | REVIEW-02 | BE Lead xác nhận hợp đồng mới, đặt `ADMIN_PHONES`, chạy FE với backend mới | BE Lead | 0,5 ngày | chờ |
-| P1 | REVIEW-01 | Rotate Cloudinary key/secret; quyết định dọn lịch sử; không push `main` cục bộ | Chủ Cloudinary, BE Lead | 0,5 ngày | OPEN |
-| P1 | SEC-07 | Hash mật khẩu, nâng cấp trong suốt khi login | BE Lead | 1 ngày | OPEN |
-| P1 | SEC-04/09/10 | Thay "GV như admin" ở các route `user_id`, quyền `set_comment score` và `regrade_post` | BE Lead (quyết định nghiệp vụ) | 1–2 ngày | NEED-CONFIRMATION |
-| P1 | SEC-08 | Giới hạn dung lượng upload, kiểm token trước multer | | 0,5 ngày | OPEN |
-| P2 | REVIEW-04 | Transaction cho `add_post`/`edit_post`/`delete_post`/`regrade_post`/`set_devtoken`; test trên PostgreSQL thật | Docker chạy | 2 ngày | OPEN |
-| P2 | REVIEW-05 | Idempotency key cho event `send` | contract với Nhân | 1 ngày | NEED-CONFIRMATION |
-| P2 | REVIEW-08 | Vòng đời FCM token, FE gọi `set_devtoken`, chuyển FCM HTTP v1 | Nhân, Công | 1–2 ngày | NEED-CONFIRMATION |
-| P2 | REVIEW-06 | Timeout cho `fetch`, API xóa media, quét `temp_media`, `enableShutdownHooks` | chính sách media | 1 ngày | OPEN |
-| P2 | REVIEW-07 | E2E 12 kịch bản, chạy lại BE2-015/019, Reconnect, Media 35/35 | Docker, môi trường | 1–2 ngày | NOT TESTED |
-| P3 | LINT | 306 lỗi lint cũ (kiểm tra CRLF/`.prettierrc`/`endOfLine`) | | 0,5 ngày | OPEN |
-| — | BE2-014 | Chốt: 1 video hay bắt buộc 2 video (đề slide 6 vs Dương) | Dương, giảng viên | 0 | NEED-CONFIRMATION |
-| — | A0.8 | Chỉ mở lại khi 5 điều kiện ở H được đáp ứng | giảng viên | — | **BLOCKED** |
-
----
-
-## H. Kế hoạch tiếp theo
-
-**Làm ngay được (không cần phê duyệt):**
-1. Sửa các lỗi lint nền (kiểm tra cấu hình xuống dòng) để `npm start` không bị chặn.
-2. Dựng PostgreSQL bằng Docker (cần bật Docker Desktop) và chạy test transaction thật (REVIEW-04).
-3. Thêm giới hạn dung lượng upload và `enableShutdownHooks` (SEC-08, SEC-17) nếu BE Lead đồng ý, vì không đổi contract.
-
-**Cần BE Lead/giảng viên xác nhận:**
-- Hợp đồng `/users*`, `delete_post`, `ADMIN_PHONES` (commit này **chưa** nên merge khi chưa xác nhận).
-- verifyCode, hash mật khẩu, quyền admin ở các route `user_id`, `score`, `regrade_post`.
-- Rotate credential và có viết lại lịch sử Git hay không.
-- BE2-014 (1 hay 2 video).
-
-**Bị BLOCKED:** A0.8 và mọi inference 3D. Điều kiện gỡ: (1) giảng viên xác nhận phạm vi và tiêu chí nghiệm thu; (2) quyết định ai đăng ký GVHMR Project Registration; (3) ai tải SMPL/SMPL-X đứng tên cá nhân; (4) kiểm license từng checkpoint và dataset; (5) duyệt phương pháp ground truth.
-
-**Tiêu chí hoàn thành:** mỗi việc ở G chỉ chuyển sang FIXED khi có test chạy thật và lead chạy lại; chuyển sang VERIFIED khi chạy trên hạ tầng thật (PostgreSQL, browser, thiết bị). Backend chưa đủ điều kiện "hoàn thành" theo mục 9.1: còn P0 (SEC-05/06), chưa có kiểm thử PostgreSQL và E2E.
+| Mã | Nội dung | Ghi chú |
+|---|---|---|
+| REVIEW-01 | Credential Cloudinary thật nằm trong lịch sử Git của `main` cục bộ (`d42b3de`, `1d4c7df`) | Chủ Cloudinary rotate key; quyết định có dọn lịch sử hay không; không push `main` cục bộ |
+| SEC-04 | Nhiều route nhận `user_id` mà chỉ kiểm `role === 'GV'`, nên GV tự đăng ký đọc được dữ liệu người khác | Cần BE Lead chốt quy tắc |
+| SEC-08 | Upload multipart không giới hạn dung lượng và chạy trước kiểm token | Giới hạn dung lượng, kiểm token trước multer |
+| REVIEW-04 | Ghi nhiều bản ghi ngoài transaction (`add_post`, `edit_post`, `delete_post`, `regrade_post`, `set_devtoken`) | Cần test trên PostgreSQL thật |
+| REVIEW-05 | Event `send` của Socket.IO không có idempotency key | Cần chốt contract |
+| REVIEW-06 | `fetch` không timeout, không có API xóa media, không quét `temp_media`, thiếu `enableShutdownHooks` | |
+| REVIEW-08 | FCM: token chết không bị xóa, logout không xóa device, dùng endpoint legacy | |
+| SEC-20 | Không giới hạn tần suất login/verify | |
+| LINT | 306 lỗi lint có từ trước (phần lớn CRLF/prettier); `prestart` gọi lint nên `npm start` có thể bị chặn | Kiểm `endOfLine`, `.prettierrc` |
