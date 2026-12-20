@@ -18,7 +18,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, File, Header, HTTPExcepti
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from app.grading import grade_pair
+from app.grading import engine_name, engine_ready, grade_pair
 
 load_dotenv()
 
@@ -97,8 +97,9 @@ def startup() -> None:
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+def health() -> dict[str, object]:
+    # "status" stays "ok" for existing callers; the extra fields tell whether real grading can run.
+    return {"status": "ok", "engine": engine_name(), "engine_ready": engine_ready()}
 
 
 @app.post("/v1/videos/upload", dependencies=[Depends(require_auth)])
@@ -235,7 +236,8 @@ async def run_grading_job(job_id: str) -> None:
         )
         if not isinstance(result.get("score"), (int, float)) or not isinstance(result.get("raw_distance"), (int, float)):
             raise ValueError("Grading adapter must return numeric score and raw_distance")
-        result["is_mock"] = True
+        # The engine reports whether its result is a mock; never force it here.
+        result["is_mock"] = bool(result.get("is_mock", False))
         with database() as connection:
             connection.execute(
                 "UPDATE jobs SET status = 'success', job_output = ?, updated_at = ? WHERE job_id = ?",
