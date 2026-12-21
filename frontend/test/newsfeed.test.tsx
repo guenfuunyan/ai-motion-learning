@@ -112,11 +112,9 @@ describe('luồng Bảng tin và nộp bài', () => {
         const left = new File(['left'], 'left.mp4', { type: 'video/mp4' });
         const right = new File(['right'], 'right.mp4', { type: 'video/mp4' });
         fireEvent.change(screen.getByLabelText('Video góc trái', { selector: 'input' }), { target: { files: [left] } });
-        await screen.findByText('Còn thiếu video góc phải.');
+        await screen.findByText('left.mp4');
         const send = screen.getByRole('button', { name: 'Gửi bài nộp' });
-        expect(send).toHaveProperty('disabled', true);
-        fireEvent.click(send);
-        expect(uploads).toHaveLength(0);
+        expect(send).toHaveProperty('disabled', false);
         fireEvent.change(screen.getByLabelText('Video góc phải', { selector: 'input' }), { target: { files: [right] } });
         await screen.findByText('right.mp4');
         fireEvent.click(screen.getByRole('button', { name: 'Đổi góc trái và phải' }));

@@ -28,7 +28,7 @@ export function ExerciseForm({ exercise, onDone, onCancel, embedded, onBusyChang
         event.preventDefault();
         if (busy || videos.checking || videos.invalid) return;
         if (length > DESCRIBED_MAX) return setError(`Nội dung tối đa ${DESCRIBED_MAX} ký tự.`);
-        if (!exercise && !videos.complete) return;
+        if (!exercise && !videos.hasVideo) return;
         setBusy(true);
         onBusyChange?.(true);
         setPercent(null);
@@ -63,7 +63,7 @@ export function ExerciseForm({ exercise, onDone, onCancel, embedded, onBusyChang
             <ErrorBanner message={error} />
             <div className="row end">
                 <AppButton variant="secondary" disabled={busy} onClick={onCancel}>Hủy</AppButton>
-                <AppButton type="submit" loading={busy} disabled={videos.checking || videos.invalid || (!exercise && !videos.complete)}>
+                <AppButton type="submit" loading={busy} disabled={videos.checking || videos.invalid || (!exercise && !videos.hasVideo)}>
                     {busy ? 'Đang gửi…' : exercise ? 'Lưu thay đổi' : 'Đăng bài tập'}
                 </AppButton>
             </div>

@@ -36,7 +36,7 @@ export function useVideoSelection(onChange: () => void) {
         slots, pick, swap,
         left: slots.left.file,
         right: slots.right.file,
-        complete: Boolean(slots.left.file && slots.right.file),
+        hasVideo: Boolean(slots.left.file || slots.right.file),
         checking: Boolean(slots.left.checking || slots.right.checking),
         invalid: Boolean(slots.left.error || slots.right.error),
     };
@@ -66,7 +66,7 @@ export function VideoFields({ selection, legend, currentVideos, disabled }: {
         <fieldset className="field angle-picker" disabled={disabled}>
             <legend>{legend}</legend>
             <p className="field-hint">
-                {currentVideos ? 'Giữ video cũ ở góc bạn không thay.' : 'Cần đủ hai góc trái và phải.'}
+                {currentVideos ? 'Giữ video cũ ở góc bạn không thay.' : 'Cần ít nhất một video, góc trái hoặc góc phải; có thể thêm cả hai.'}
                 {' '}Mỗi video dài ít nhất {MIN_VIDEO_SECONDS} giây, tối đa {MAX_VIDEO_MB} MB.
             </p>
             <div className="stage stage-two video-inputs">
@@ -105,9 +105,6 @@ export function VideoFields({ selection, legend, currentVideos, disabled }: {
                     );
                 })}
             </div>
-            {!currentVideos && !checking && !invalid && Boolean(left) !== Boolean(right) && (
-                <p role="status">Còn thiếu video góc {left ? 'phải' : 'trái'}.</p>
-            )}
             {(left || right) && (
                 <AppButton variant="secondary" disabled={disabled || checking || invalid} onClick={swap}>
                     <ArrowsLeftRightIcon size={18} aria-hidden /> Đổi góc trái và phải

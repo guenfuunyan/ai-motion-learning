@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listAccounts, listReports, setAccountStatus, toAdminAccount } from '../src/features/admin/api';
 import { changeInfoAfterSignup, login, logout, signup } from '../src/features/auth/api';
 import { approveEnrollment, listCourses, listEnrollmentRequests, requestCourse } from '../src/features/courses/api';
-import { createExercise, updateExercise } from '../src/features/exercises/api';
+import { createExercise, submitExercise, updateExercise } from '../src/features/exercises/api';
 import { addComment, getComments, likePost, reportPost } from '../src/features/interactions/api';
 import { getProfile } from '../src/features/profile/api';
 import { deleteSavedSearch, search } from '../src/features/search/api';
@@ -100,11 +100,19 @@ describe('hợp đồng request', () => {
         expect((await getComments('p', 0)).items.map((c) => c.id)).toEqual(['c2']);
     });
 
-    it('không gửi add_post khi bài tập mới thiếu một góc', async () => {
+    it('không gửi add_post khi bài tập mới không có video nào', async () => {
         setSession(gv);
         const calls = mockApi();
-        await expect(createExercise({ described: '', left: new File(['v'], 'a.mp4') })).rejects.toThrow('Cần đủ');
+        await expect(createExercise({ described: '' })).rejects.toThrow('ít nhất một video');
         expect(calls).toHaveLength(0);
+    });
+
+    it('bài tập mới và bài nộp chỉ một video vẫn gửi add_post', async () => {
+        setSession(gv);
+        const calls = mockApi(() => ({ data: { id: 'p9' } }));
+        await createExercise({ described: 'một góc', left: new File(['v'], 'a.mp4') });
+        await submitExercise('e1', 'gv-1', undefined, new File(['v'], 'b.mp4'));
+        expect(calls.map((c) => c.path)).toEqual(['add_post', 'add_post']);
     });
 
     it.each([[413, 'vượt giới hạn'], [415, 'không hỗ trợ']] as const)('hiểu lỗi tải video HTTP %i kể cả khi proxy trả HTML', async (status, message) => {

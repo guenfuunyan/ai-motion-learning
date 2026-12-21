@@ -18,7 +18,7 @@ function SubmissionDialog({ exercise, teacherId, onClose }: { exercise: PostSumm
     async function submit(event: FormEvent) {
         event.preventDefault();
         if (busy || submitted || videos.checking || videos.invalid) return;
-        if (!videos.left || !videos.right) return;
+        if (!videos.hasVideo) return;
         setBusy(true);
         setPercent(null);
         setError('');
@@ -47,7 +47,7 @@ function SubmissionDialog({ exercise, teacherId, onClose }: { exercise: PostSumm
                     <ErrorBanner message={error} />
                     <div className="row end">
                         <AppButton variant="secondary" disabled={busy} onClick={onClose}>Hủy</AppButton>
-                        <AppButton type="submit" loading={busy} disabled={!videos.complete}>
+                        <AppButton type="submit" loading={busy} disabled={!videos.hasVideo || videos.checking || videos.invalid}>
                             {busy ? 'Đang tải lên…' : 'Gửi bài nộp'}
                         </AppButton>
                     </div>

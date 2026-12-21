@@ -149,7 +149,7 @@ function PrivateLayout() {
                     <p className="aside-title">Mẹo quay video để được chấm đúng</p>
                     <ul className="aside-tips">
                         <li>Quay đủ toàn thân, nơi đủ sáng.</li>
-                        <li>Đặt máy cố định, quay cả hai góc trái và phải.</li>
+                        <li>Đặt máy cố định; quay một góc, hoặc cả hai góc trái và phải cho chính xác hơn.</li>
                         <li>Video dài ít nhất {MIN_VIDEO_SECONDS} giây, cùng động tác với bài mẫu.</li>
                         <li>Chấm điểm mất khoảng 1–3 phút, hãy đợi kết quả hiện ra.</li>
                     </ul>
