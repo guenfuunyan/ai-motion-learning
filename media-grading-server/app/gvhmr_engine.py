@@ -23,7 +23,7 @@ from typing import Any
 
 import numpy as np
 
-from app import pose2d
+from app import pose2d, report
 from app.pose2d import GradingConfigurationError
 
 ENGINE_NAME = "gvhmr-3d-dtw"
@@ -186,7 +186,20 @@ def load_features(video_path: str | Path) -> tuple[np.ndarray, int]:
     return features_from_joints(joints), len(joints)
 
 
-def grade_pair(reference_video_path: str, student_video_path: str) -> dict[str, Any]:
+def video_sampling(video_path: str | Path) -> tuple[int, float]:
+    """(step, fps) ``load_features`` used for this video; sample k is video frame k * step."""
+    import cv2
+
+    path = Path(video_path)
+    with np.load(_cache_file(path), allow_pickle=False) as data:
+        frames = len(data["joints"])
+    capture = cv2.VideoCapture(str(path))
+    fps = capture.get(cv2.CAP_PROP_FPS)
+    capture.release()
+    return _frame_step(path, frames), (fps if math.isfinite(fps) and fps >= 1 else 30.0)
+
+
+def grade_pair(reference_video_path: str, student_video_path: str, report_dir: str | None = None) -> dict[str, Any]:
     for video in (reference_video_path, student_video_path):
         if not Path(video).is_file():
             raise FileNotFoundError(f"Video not found: {video}")
@@ -194,8 +207,16 @@ def grade_pair(reference_video_path: str, student_video_path: str) -> dict[str, 
     with _GVHMR_LOCK:
         reference_raw, reference_sampled = load_features(reference_video_path)
         submission_raw, submission_sampled = load_features(student_video_path)
-    reference = pose2d.clean_sequence(reference_raw, reference_sampled, "reference")
-    submission = pose2d.clean_sequence(submission_raw, submission_sampled, "student")
-    result = pose2d.compare_sequences(reference, submission, scale)
+    reference, reference_index = pose2d.clean_sequence_indexed(reference_raw, reference_sampled, "reference")
+    submission, submission_index = pose2d.clean_sequence_indexed(submission_raw, submission_sampled, "student")
+    result, path, weights = pose2d.align_and_score(reference, submission, scale)
     result.update({"is_mock": False, "engine": ENGINE_NAME, "model": MODEL_NAME, "score_scale_degrees": scale})
+    if report_dir:
+        report.attach(
+            result, reference=reference, submission=submission, path=path, weights=weights,
+            reference_index=reference_index, submission_index=submission_index,
+            reference_video=reference_video_path, submission_video=student_video_path,
+            reference_sampling=video_sampling(reference_video_path), submission_sampling=video_sampling(student_video_path),
+            report_dir=report_dir,
+        )
     return result

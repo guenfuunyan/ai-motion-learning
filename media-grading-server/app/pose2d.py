@@ -139,6 +139,30 @@ def _decode_settings() -> tuple[float, int, int]:
     return target_fps, max_side, max_frames
 
 
+def sampling_step(fps: float, total_frames: int, target_fps: float, max_frames: int) -> int:
+    """Every n-th video frame is analysed so the sequence runs at about ``target_fps``."""
+    step = max(1, int(round(fps / target_fps)))
+    if total_frames > 0 and total_frames / step > max_frames:
+        step = math.ceil(total_frames / max_frames)
+    return step
+
+
+def video_sampling(video_path: str | Path) -> tuple[int, float]:
+    """(step, fps) the pose2d engine used for this video; sample k is video frame k * step."""
+    import cv2
+
+    target_fps, _, max_frames = _decode_settings()
+    capture = cv2.VideoCapture(str(video_path))
+    try:
+        fps = capture.get(cv2.CAP_PROP_FPS)
+        total = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    finally:
+        capture.release()
+    if not math.isfinite(fps) or fps < 1:
+        fps = 30.0
+    return sampling_step(fps, total, target_fps, max_frames), fps
+
+
 def model_path() -> Path:
     configured = os.getenv("POSE_MODEL_PATH", "").strip()
     path = Path(configured) if configured else Path(__file__).resolve().parent.parent / "models" / "pose_landmarker_full.task"
@@ -183,9 +207,7 @@ def extract_raw_features(video_path: str | Path) -> tuple[np.ndarray, int]:
         if not math.isfinite(fps) or fps < 1:
             fps = 30.0
         total = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-        step = max(1, int(round(fps / target_fps)))
-        if total > 0 and total / step > max_frames:
-            step = math.ceil(total / max_frames)
+        step = sampling_step(fps, total, target_fps, max_frames)
         options = vision.PoseLandmarkerOptions(
             base_options=BaseOptions(model_asset_path=str(model)),
             running_mode=vision.RunningMode.VIDEO,
@@ -265,6 +287,11 @@ def load_features(video_path: str | Path) -> tuple[np.ndarray, int]:
 # --------------------------------------------------------------------- sequence prep
 def clean_sequence(features: np.ndarray, sampled: int, label: str) -> np.ndarray:
     """Fill short gaps, smooth, drop unusable frames and trim idle ends."""
+    return clean_sequence_indexed(features, sampled, label)[0]
+
+
+def clean_sequence_indexed(features: np.ndarray, sampled: int, label: str) -> tuple[np.ndarray, np.ndarray]:
+    """Like ``clean_sequence`` but also returns, for every kept row, its index among the sampled frames."""
     usable_rows = np.sum(~np.isnan(features), axis=1) >= MIN_FEATURES_PER_FRAME
     detected = int(usable_rows.sum())
     if sampled <= 0 or detected / sampled < MIN_DETECTION_RATIO or detected < MIN_USABLE_FRAMES:
@@ -291,6 +318,7 @@ def clean_sequence(features: np.ndarray, sampled: int, label: str) -> np.ndarray
                     values[gap_start:index] = filled[gap_start:index]
                 gap_start = None
     keep = np.sum(~np.isnan(cleaned), axis=1) >= MIN_FEATURES_PER_FRAME
+    sample_index = np.flatnonzero(keep)
     cleaned = cleaned[keep]
     if len(cleaned) < MIN_USABLE_FRAMES:
         raise PoseExtractionError(f"Too few usable frames in the {label} video")
@@ -299,13 +327,18 @@ def clean_sequence(features: np.ndarray, sampled: int, label: str) -> np.ndarray
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN columns stay NaN
         smoothed = np.nanmean(np.stack((padded[:-2], padded[1:-1], padded[2:])), axis=0)
-    return trim_idle(smoothed)
+    kept = _idle_trim(smoothed)
+    return smoothed[kept], sample_index[kept]
 
 
 def trim_idle(sequence: np.ndarray, padding: int = 2) -> np.ndarray:
     """Drop still frames before the first and after the last movement."""
+    return sequence[_idle_trim(sequence, padding)]
+
+
+def _idle_trim(sequence: np.ndarray, padding: int = 2) -> slice:
     if len(sequence) < MIN_USABLE_FRAMES + 2 * padding:
-        return sequence
+        return slice(None)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         motion = np.nanmean(np.abs(np.diff(sequence, axis=0)), axis=1)
@@ -315,11 +348,10 @@ def trim_idle(sequence: np.ndarray, padding: int = 2) -> np.ndarray:
     threshold = max(0.5, 0.2 * float(np.percentile(motion, 75)))
     active = np.flatnonzero(motion > threshold)
     if active.size == 0:
-        return sequence
+        return slice(None)
     start = max(int(active[0]) - padding, 0)
     stop = min(int(active[-1]) + 1 + padding, len(sequence))
-    trimmed = sequence[start:stop]
-    return trimmed if len(trimmed) >= MIN_USABLE_FRAMES else sequence
+    return slice(start, stop) if stop - start >= MIN_USABLE_FRAMES else slice(None)
 
 
 # ------------------------------------------------------------------------------ DTW
@@ -360,11 +392,19 @@ def dtw_distance(
     reference: np.ndarray, submission: np.ndarray, band_ratio: float = 0.25, weights: np.ndarray | None = None
 ) -> float:
     """Sakoe-Chiba banded DTW; returns the mean frame cost along the best path (degrees)."""
+    return dtw_alignment(reference, submission, band_ratio, weights)[0]
+
+
+def dtw_alignment(
+    reference: np.ndarray, submission: np.ndarray, band_ratio: float = 0.25, weights: np.ndarray | None = None
+) -> tuple[float, list[tuple[int, int]]]:
+    """Banded DTW: (mean frame cost in degrees, best path as (reference_row, submission_row) pairs)."""
     n, m = len(reference), len(submission)
     if n == 0 or m == 0:
         raise ValueError("Pose sequences cannot be empty")
     cost = frame_cost_matrix(reference, submission, weights)
     band = max(abs(n - m), int(math.ceil(max(n, m) * band_ratio)), 1)
+    came_from = np.zeros((n, m + 1), dtype=np.int8)  # 0 diagonal, 1 reference step only, 2 submission step only
     inf = math.inf
     previous_cost = [inf] * (m + 1)
     previous_length = [0] * (m + 1)
@@ -378,15 +418,21 @@ def dtw_distance(
             if diagonal <= up and diagonal <= left:
                 best, length = diagonal, previous_length[j]
             elif up <= left:
-                best, length = up, previous_length[j + 1]
+                best, length, came_from[i, j + 1] = up, previous_length[j + 1], 1
             else:
-                best, length = left, current_length[j]
+                best, length, came_from[i, j + 1] = left, current_length[j], 2
             current_cost[j + 1] = best + float(row[j])
             current_length[j + 1] = length + 1
         previous_cost, previous_length = current_cost, current_length
     if previous_length[m] == 0 or not math.isfinite(previous_cost[m]):
         raise ValueError("Could not align the pose sequences")
-    return previous_cost[m] / previous_length[m]
+    path, i, j = [], n - 1, m - 1
+    while i >= 0 and j >= 0:
+        path.append((i, j))
+        move = came_from[i, j + 1]
+        i, j = (i - 1, j - 1) if move == 0 else (i - 1, j) if move == 1 else (i, j - 1)
+    path.reverse()
+    return previous_cost[m] / previous_length[m], path
 
 
 def score_from_distance(distance: float, scale: float) -> float:
@@ -396,16 +442,25 @@ def score_from_distance(distance: float, scale: float) -> float:
 
 
 def compare_sequences(reference: np.ndarray, submission: np.ndarray, scale: float) -> dict[str, Any]:
-    distance = dtw_distance(reference, submission, weights=movement_weights(reference, submission))
-    return {
+    return align_and_score(reference, submission, scale)[0]
+
+
+def align_and_score(
+    reference: np.ndarray, submission: np.ndarray, scale: float
+) -> tuple[dict[str, Any], list[tuple[int, int]], np.ndarray]:
+    """The result dict plus what ``app.report`` needs to explain it: the DTW path and the joint weights."""
+    weights = movement_weights(reference, submission)
+    distance, path = dtw_alignment(reference, submission, weights=weights)
+    result = {
         "score": round(score_from_distance(distance, scale), 2),
         "raw_distance": round(distance, 4),
         "reference_frames": int(len(reference)),
         "submission_frames": int(len(submission)),
     }
+    return result, path, weights
 
 
-def grade_pair(reference_video_path: str, student_video_path: str) -> dict[str, Any]:
+def grade_pair(reference_video_path: str, student_video_path: str, report_dir: str | None = None) -> dict[str, Any]:
     for video in (reference_video_path, student_video_path):
         if not Path(video).is_file():
             raise FileNotFoundError(f"Video not found: {video}")
@@ -413,8 +468,17 @@ def grade_pair(reference_video_path: str, student_video_path: str) -> dict[str, 
     with _GRADE_LOCK:
         reference_raw, reference_sampled = load_features(reference_video_path)
         submission_raw, submission_sampled = load_features(student_video_path)
-    reference = clean_sequence(reference_raw, reference_sampled, "reference")
-    submission = clean_sequence(submission_raw, submission_sampled, "student")
-    result = compare_sequences(reference, submission, scale)
+    reference, reference_index = clean_sequence_indexed(reference_raw, reference_sampled, "reference")
+    submission, submission_index = clean_sequence_indexed(submission_raw, submission_sampled, "student")
+    result, path, weights = align_and_score(reference, submission, scale)
     result.update({"is_mock": False, "engine": ENGINE_NAME, "score_scale_degrees": scale})
+    from app import report  # imported here: app.report itself needs this module
+
+    report.attach(
+        result, reference=reference, submission=submission, path=path, weights=weights,
+        reference_index=reference_index, submission_index=submission_index,
+        reference_video=reference_video_path, submission_video=student_video_path,
+        reference_sampling=video_sampling(reference_video_path), submission_sampling=video_sampling(student_video_path),
+        report_dir=report_dir,
+    )
     return result
