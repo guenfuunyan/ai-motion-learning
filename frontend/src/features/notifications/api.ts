@@ -124,7 +124,8 @@ export async function markNotificationRead(notificationId: string): Promise<numb
 }
 
 export function notificationLink(item: NotificationItem): string {
-    if ((item.type === 'like' || item.type === 'comment' || item.type === 'post') && item.objectId) {
+    const postTypes = ['like', 'comment', 'post', 'new_post', 'post_graded', 'post_grading_failed'];
+    if (postTypes.includes(item.type) && item.objectId) {
         return `/posts/${encodeURIComponent(item.objectId)}`;
     }
     if (item.type === 'message' && item.actorId) {
