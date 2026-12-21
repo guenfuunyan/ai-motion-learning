@@ -52,7 +52,7 @@ describe('PostsService pose grading polling', () => {
                 }),
             );
         const resultPromise = runGradingJob(service);
-        const completion = expect(resultPromise).resolves.toEqual({ score: 82.5, rawDistance: 0.18 });
+        const completion = expect(resultPromise).resolves.toEqual({ score: 82.5, rawDistance: 0.18, jobId: 'job-1', report: undefined });
         await jest.runAllTimersAsync();
         await completion;
         expect(fetchMock).toHaveBeenCalledTimes(4);
@@ -83,7 +83,7 @@ describe('PostsService pose grading polling', () => {
                 }),
             );
         const resultPromise = runGradingJob(service);
-        const completion = expect(resultPromise).resolves.toEqual({ score: 75, rawDistance: 0.25 });
+        const completion = expect(resultPromise).resolves.toEqual({ score: 75, rawDistance: 0.25, jobId: 'job-retry', report: undefined });
         await jest.runAllTimersAsync();
         await completion;
         expect(fetchMock).toHaveBeenCalledTimes(3);

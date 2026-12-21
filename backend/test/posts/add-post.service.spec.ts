@@ -1,3 +1,6 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { EventsGateway } from '../../src/events/events.gateway.ts';
 import { SearchService } from '../../src/search/search.service.ts';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -621,6 +624,78 @@ describe('PostsService - addPost', () => {
                     data: expect.objectContaining({ gradingStatus: 'DONE' }),
                 }),
             );
+        }, 15000);
+
+        it('lưu báo cáo giải thích điểm (kèm ảnh) trước khi ghi bình luận điểm', async () => {
+            const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'pose-report-'));
+            process.env.GRADING_RESULT_DIR = directory;
+            const job = '44444444-4444-4444-8444-444444444444';
+            mockPrisma.post.findUnique
+                .mockResolvedValueOnce({
+                    id: 'student-post-id',
+                    exerciseId: 'teacher-exercise-id',
+                    leftVideo: 'http://localhost:3000/it4788/videos/vid_student_left/stream',
+                    rightVideo: null,
+                    ownerId: 'student-id',
+                })
+                .mockResolvedValueOnce({
+                    id: 'teacher-exercise-id',
+                    leftVideo: 'http://localhost:3000/it4788/videos/vid_teacher_left/stream',
+                    rightVideo: null,
+                    ownerId: 'teacher-id',
+                });
+            const mockFetch = jest.fn();
+            mockFetch
+                .mockResolvedValueOnce({
+                    ok: true,
+                    json: () => Promise.resolve({ job_id: job, status: 'queued' }),
+                } as Response)
+                .mockResolvedValueOnce({
+                    ok: true,
+                    json: () =>
+                        Promise.resolve({
+                            status: 'success',
+                            job_output: {
+                                score: 45.7,
+                                raw_distance: 11.7,
+                                report: { segments: [{ index: 1, image: 'seg-1.jpg' }] },
+                            },
+                        }),
+                } as Response)
+                .mockResolvedValueOnce({
+                    ok: true,
+                    arrayBuffer: () => Promise.resolve(new Uint8Array([0xff, 0xd8]).buffer),
+                } as Response);
+            global.fetch = mockFetch;
+            let reportExistedWhenScoreWasWritten = false;
+            mockPrisma.comment.create.mockImplementationOnce(() => {
+                reportExistedWhenScoreWasWritten = fs.existsSync(
+                    path.join(directory, 'reports', 'student-post-id.json'),
+                );
+                return Promise.resolve({});
+            });
+
+            try {
+                await service.triggerPoseGrading('student-post-id');
+
+                expect(mockFetch).toHaveBeenNthCalledWith(
+                    3,
+                    expect.stringContaining(`/v1/jobs/${job}/report/seg-1.jpg`),
+                    expect.anything(),
+                );
+                expect(reportExistedWhenScoreWasWritten).toBe(true);
+                const saved = JSON.parse(
+                    fs.readFileSync(path.join(directory, 'reports', 'student-post-id.json'), 'utf-8'),
+                ) as { sides: { side: string; report: { segments: { image: string }[] } }[] };
+                expect(saved.sides[0].side).toBe('left');
+                expect(fs.existsSync(path.join(directory, 'images', saved.sides[0].report.segments[0].image))).toBe(true);
+                expect(mockPrisma.post.update).toHaveBeenCalledWith(
+                    expect.objectContaining({ data: expect.objectContaining({ gradingStatus: 'DONE' }) }),
+                );
+            } finally {
+                fs.rmSync(directory, { recursive: true, force: true });
+                delete process.env.GRADING_RESULT_DIR;
+            }
         }, 15000);
 
         it('chỉ chấm phía có đủ video ở cả HV và GV (HV nộp 1 video)', async () => {

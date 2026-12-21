@@ -36,7 +36,10 @@ describe('GradingService', () => {
         notification: { create: jest.fn() },
     };
     const events = { sendToUser: jest.fn(), sendPushNotification: jest.fn() };
-    const media = { getProxiedUrl: jest.fn((url: string) => `proxied:${url}`) };
+    const media = {
+        getProxiedUrl: jest.fn((url: string) => `proxied:${url}`),
+        apiUrl: jest.fn((route: string) => `http://api/it4788/${route}`),
+    };
 
     const code = async (promise: Promise<unknown>): Promise<ResponseCode> => {
         try {
@@ -50,6 +53,7 @@ describe('GradingService', () => {
     beforeEach(async () => {
         jest.resetAllMocks();
         media.getProxiedUrl.mockImplementation((url: string) => `proxied:${url}`);
+        media.apiUrl.mockImplementation((route: string) => `http://api/it4788/${route}`);
         tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'grading-'));
         process.env.GRADING_RESULT_DIR = tmpDir;
 
@@ -455,6 +459,89 @@ describe('GradingService', () => {
             });
         });
         /* eslint-enable @typescript-eslint/no-unsafe-assignment */
+    });
+
+    describe('getGradingReport / getReportImage', () => {
+        const IMAGE = '22222222-2222-4222-8222-222222222222.jpg';
+        const post = {
+            id: 'p1',
+            ownerId: 'student-id',
+            exerciseId: 'e1',
+            courseId: 'teacher-id',
+        };
+
+        const saveReport = () => {
+            fs.mkdirSync(path.join(tmpDir, 'reports'), { recursive: true });
+            fs.mkdirSync(path.join(tmpDir, 'images'), { recursive: true });
+            fs.writeFileSync(path.join(tmpDir, 'images', IMAGE), Buffer.from([0xff, 0xd8]));
+            fs.writeFileSync(
+                path.join(tmpDir, 'reports', 'p1.json'),
+                JSON.stringify({
+                    version: 1,
+                    average_score: 45.7,
+                    sides: [
+                        {
+                            side: 'left',
+                            label: 'Video trái',
+                            score: 45.7,
+                            raw_distance: 11.7,
+                            report: { segments: [{ index: 1, image: IMAGE }, { index: 2, image: null }] },
+                        },
+                    ],
+                }),
+            );
+        };
+
+        it('chủ bài xem được báo cáo, ảnh có đường dẫn đầy đủ', async () => {
+            saveReport();
+            prisma.user.findFirst.mockResolvedValue(student);
+            prisma.post.findUnique.mockResolvedValue(post);
+
+            const report = await service.getGradingReport('st', 'p1');
+
+            const segments = report.sides[0].report.segments;
+            expect(segments[0].image_url).toBe(`http://api/it4788/grading_images/${IMAGE}`);
+            expect(segments[1].image_url).toBe('');
+            expect(report.average_score).toBe(45.7);
+        });
+
+        it('GV của khóa học xem được báo cáo', async () => {
+            saveReport();
+            prisma.user.findFirst.mockResolvedValue(teacher);
+            prisma.block.findFirst.mockResolvedValue(null);
+            prisma.post.findUnique.mockResolvedValue(post);
+
+            const report = await service.getGradingReport('tt', 'p1');
+            expect(report.sides).toHaveLength(1);
+        });
+
+        it('người lạ không xem được báo cáo', async () => {
+            saveReport();
+            prisma.user.findFirst.mockResolvedValue({ ...student, id: 'stranger' });
+            prisma.post.findUnique.mockResolvedValue(post);
+            expect(await code(service.getGradingReport('st', 'p1'))).toBe(ResponseCode.NOT_ACCESS);
+        });
+
+        it('bài chưa có báo cáo (chấm kiểu cũ) trả NO_DATA', async () => {
+            prisma.user.findFirst.mockResolvedValue(student);
+            prisma.post.findUnique.mockResolvedValue(post);
+            expect(await code(service.getGradingReport('st', 'p1'))).toBe(ResponseCode.NO_DATA);
+        });
+
+        it('trả ảnh jpeg khi tên đúng, 404 khi sai tên hoặc không có', async () => {
+            saveReport();
+            const file = service.getReportImage(IMAGE);
+            expect(file.getHeaders().type).toBe('image/jpeg');
+            const chunks: Buffer[] = [];
+            for await (const chunk of file.getStream()) {
+                chunks.push(Buffer.from(chunk as Buffer));
+            }
+            expect([...Buffer.concat(chunks)]).toEqual([0xff, 0xd8]);
+            expect(() => service.getReportImage('../reports/p1.json')).toThrow('Image not found');
+            expect(() =>
+                service.getReportImage('33333333-3333-4333-8333-333333333333.jpg'),
+            ).toThrow('Image not found');
+        });
     });
 
     describe('getGradingResult', () => {

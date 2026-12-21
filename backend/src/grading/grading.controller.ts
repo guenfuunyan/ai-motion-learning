@@ -3,8 +3,11 @@ import { ApiMultipart } from '../common/swagger.ts';
 import {
     Body,
     Controller,
+    Get,
+    Header,
     HttpCode,
     HttpStatus,
+    Param,
     Post,
     UploadedFile,
     UseInterceptors,
@@ -13,6 +16,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import 'multer';
 import { GradingService } from './grading.service.ts';
 import {
+    GetGradingReportDto,
     GetGradingResultDto,
     GetGradingTasksDto,
     GetTeacherPoseDto,
@@ -83,6 +87,19 @@ export class GradingController {
             file,
         );
         return ApiResponse.success(result);
+    }
+
+    @Post('get_grading_report')
+    @HttpCode(HttpStatus.OK)
+    async getGradingReport(@Body() body: GetGradingReportDto) {
+        const result = await this.gradingService.getGradingReport(body.token, body.id);
+        return ApiResponse.success(result);
+    }
+
+    @Get('grading_images/:name')
+    @Header('Cache-Control', 'private, max-age=86400')
+    getReportImage(@Param('name') name: string) {
+        return this.gradingService.getReportImage(name);
     }
 
     @Post('get_grading_result')
