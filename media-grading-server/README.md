@@ -39,11 +39,11 @@ curl -L -o models/pose_landmarker_full.task \
 ```
 
 2. `GET /health` trả `engine_ready: true` khi thư viện và model sẵn sàng.
-3. Mỗi cặp (video mẫu, video nộp) được lấy mẫu 10 khung hình/giây, trích 17 góc khớp (khuỷu, vai, hông, gối, độ nghiêng chi so với phương thẳng đứng, thân), làm mượt, cắt đoạn đứng yên ở đầu/cuối rồi so bằng DTW có dải Sakoe-Chiba. `raw_distance` là sai khác góc trung bình (độ) dọc đường DTW; `score = 100 * exp(-raw_distance / POSE_SCORE_SCALE)` (mặc định 15). Video giống hệt cho 100.
+3. Mỗi cặp (video mẫu, video nộp) được lấy mẫu 10 khung hình/giây, trích 17 góc khớp (khuỷu, vai, hông, gối, độ nghiêng chi so với phương thẳng đứng, thân), làm mượt, cắt đoạn đứng yên ở đầu/cuối rồi so bằng DTW có dải Sakoe-Chiba. `raw_distance` là sai khác góc trung bình (độ) dọc đường DTW, **có trọng số theo mức chuyển động của từng góc** (độ lệch chuẩn theo thời gian ở video mẫu hoặc video nộp, góc nào ở cả hai video đều đứng yên chỉ còn 5% trọng số) để các khớp không động đậy không kéo điểm lên; `score = 100 * exp(-raw_distance / POSE_SCORE_SCALE)` (mặc định 15). Video giống hệt cho 100.
 4. Không nhận ra người trong video (chiếm < 30% khung hình) hoặc không đọc được file → job `failed` kèm lý do tiếng Anh ngắn, **không** có điểm giả.
 5. Kết quả trích xuất tư thế của từng video được cache ở `data/pose-cache/`, nên video mẫu của GV chỉ xử lý một lần.
 
-Giới hạn đã biết: đây là so khớp chuyển động, không phán đoán "đúng/sai kỹ thuật"; hệ số `POSE_SCORE_SCALE` cần hiệu chỉnh bằng các ví dụ do giảng viên chấm. Trên bộ video của nhóm (66 clip), cùng một động tác bản đúng/sai lệch trung bình ~6-7°, hai động tác khác nhau ~18-22°. Chạy trên CPU, khoảng 3 giây/video.
+Giới hạn đã biết: đây là so khớp chuyển động, không phán đoán "đúng/sai kỹ thuật"; hệ số `POSE_SCORE_SCALE` cần hiệu chỉnh bằng các ví dụ do giảng viên chấm. Trên bộ video của nhóm (66 clip), cùng một động tác bản đúng/sai lệch trung vị ~5-9° (trước khi có trọng số ~5-7°), hai động tác khác nhau ~25-32° (trước đây ~17-22°); trung vị 9/17 góc gần như đứng yên trong video mẫu. Chạy trên CPU, khoảng 3 giây/video.
 
 ## Engine GVHMR (tùy chọn, 3D)
 

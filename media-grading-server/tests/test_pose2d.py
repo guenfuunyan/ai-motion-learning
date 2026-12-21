@@ -99,6 +99,45 @@ class DtwTests(unittest.TestCase):
             pose2d.score_from_distance(1.0, 0.0)
 
 
+def arms_only(amplitude: float = 40.0, frames: int = 60) -> np.ndarray:
+    """Only the first four angles move; the other 13 stay at 90 degrees."""
+    sequence = np.full((frames, pose2d.FEATURE_COUNT), 90.0)
+    sequence[:, :4] += amplitude * np.sin(np.linspace(0, 2 * np.pi, frames))[:, None]
+    return sequence
+
+
+class WeightTests(unittest.TestCase):
+    def test_moving_angles_weigh_more_than_still_ones(self):
+        weights = pose2d.movement_weights(arms_only(), arms_only())
+        self.assertGreater(weights[:4].min(), 10 * weights[4:].max())
+        self.assertGreater(weights[4:].min(), 0.0)  # a still joint is never ignored completely
+
+    def test_joint_moving_only_in_the_submission_still_counts(self):
+        still = np.full((60, pose2d.FEATURE_COUNT), 90.0)
+        weights = pose2d.movement_weights(still, arms_only())
+        self.assertGreater(weights[:4].min(), 10 * weights[4:].max())
+
+    def test_nothing_moving_gives_equal_weights(self):
+        still = np.full((30, pose2d.FEATURE_COUNT), 90.0)
+        np.testing.assert_array_equal(pose2d.movement_weights(still, still), np.ones(pose2d.FEATURE_COUNT))
+
+    def test_standing_still_is_not_rewarded_by_the_joints_that_never_move(self):
+        sample, still = arms_only(), np.full((60, pose2d.FEATURE_COUNT), 90.0)
+        diluted = pose2d.dtw_distance(sample, still)  # plain mean: 13 of 17 angles match perfectly
+        weighted = pose2d.dtw_distance(sample, still, weights=pose2d.movement_weights(sample, still))
+        self.assertGreater(weighted, 2.5 * diluted)
+        self.assertLess(pose2d.compare_sequences(sample, still, 15.0)["score"], 40.0)
+
+    def test_identical_movement_still_scores_100(self):
+        self.assertEqual(pose2d.compare_sequences(arms_only(), arms_only(), 15.0)["score"], 100.0)
+
+    def test_weights_do_not_break_missing_angles(self):
+        damaged = arms_only().copy()
+        damaged[:, 0] = np.nan
+        result = pose2d.compare_sequences(arms_only(), damaged, 15.0)
+        self.assertEqual(result["score"], 100.0)
+
+
 class SequencePrepTests(unittest.TestCase):
     def test_trim_idle_removes_still_ends(self):
         moving = wave(40)

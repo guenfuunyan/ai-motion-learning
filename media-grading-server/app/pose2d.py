@@ -10,7 +10,8 @@ Pipeline for one reference/student pair:
    translation and body size, which is what a "same movement" comparison needs.
 3. Smooth, fill short detection gaps, trim idle frames at the start/end.
 4. Align the two sequences with Sakoe-Chiba banded DTW and take the mean absolute angle
-   difference along the path as ``raw_distance`` (degrees).
+   difference along the path as ``raw_distance`` (degrees).  The mean is weighted by how
+   much each angle moves in the two videos, so joints that stay still do not dilute it.
 5. ``score = 100 * exp(-raw_distance / POSE_SCORE_SCALE)`` so identical movement -> 100.
 
 This is a technical similarity score, **not** the 3D GVHMR pipeline described in the
@@ -53,6 +54,7 @@ MIN_USABLE_FRAMES = 8
 MIN_DETECTION_RATIO = 0.3    # share of sampled frames in which a person must be found
 MAX_GAP_FRAMES = 5           # longest detection gap that is interpolated
 NO_OVERLAP_PENALTY = 60.0    # degrees; cost when two frames share no usable feature
+MIN_WEIGHT_RATIO = 0.05      # a joint that never moves still weighs 5% of the most moving one
 
 _GRADE_LOCK = threading.Lock()  # one CPU-heavy pose job at a time
 
@@ -321,27 +323,47 @@ def trim_idle(sequence: np.ndarray, padding: int = 2) -> np.ndarray:
 
 
 # ------------------------------------------------------------------------------ DTW
-def frame_cost_matrix(reference: np.ndarray, submission: np.ndarray) -> np.ndarray:
-    """Mean absolute angle difference (degrees) between every frame pair."""
+def movement_weights(reference: np.ndarray, submission: np.ndarray) -> np.ndarray:
+    """Weight of every joint angle = how much it moves in either video (std over time, degrees).
+
+    A plain mean over the 17 angles lets the joints that stay still in both videos pull the
+    score up (about half of them in a typical exercise).  Weighting by movement makes the
+    joints the exercise is about decide the score, while a joint that is still in the sample
+    but moves in the submission (or the other way round) is still counted.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN columns
+        spread = np.maximum(np.nanstd(reference, axis=0), np.nanstd(submission, axis=0))
+    spread = np.nan_to_num(spread)
+    if spread.max() <= 0:
+        return np.ones_like(spread)
+    return np.maximum(spread, MIN_WEIGHT_RATIO * spread.max())
+
+
+def frame_cost_matrix(reference: np.ndarray, submission: np.ndarray, weights: np.ndarray | None = None) -> np.ndarray:
+    """Weighted mean absolute angle difference (degrees) between every frame pair."""
+    weights = np.ones(reference.shape[1]) if weights is None else weights
     total = np.zeros((len(reference), len(submission)), dtype=np.float64)
     count = np.zeros_like(total)
     for column in range(reference.shape[1]):
         a, b = reference[:, column], submission[:, column]
         both = (~np.isnan(a))[:, None] & (~np.isnan(b))[None, :]
         difference = np.abs(np.nan_to_num(a)[:, None] - np.nan_to_num(b)[None, :])
-        total += np.where(both, difference, 0.0)
-        count += both
+        total += np.where(both, difference, 0.0) * weights[column]
+        count += both * weights[column]
     with np.errstate(divide="ignore", invalid="ignore"):
-        cost = np.where(count > 0, total / np.maximum(count, 1), NO_OVERLAP_PENALTY)
+        cost = np.where(count > 0, total / np.maximum(count, 1e-12), NO_OVERLAP_PENALTY)
     return cost
 
 
-def dtw_distance(reference: np.ndarray, submission: np.ndarray, band_ratio: float = 0.25) -> float:
+def dtw_distance(
+    reference: np.ndarray, submission: np.ndarray, band_ratio: float = 0.25, weights: np.ndarray | None = None
+) -> float:
     """Sakoe-Chiba banded DTW; returns the mean frame cost along the best path (degrees)."""
     n, m = len(reference), len(submission)
     if n == 0 or m == 0:
         raise ValueError("Pose sequences cannot be empty")
-    cost = frame_cost_matrix(reference, submission)
+    cost = frame_cost_matrix(reference, submission, weights)
     band = max(abs(n - m), int(math.ceil(max(n, m) * band_ratio)), 1)
     inf = math.inf
     previous_cost = [inf] * (m + 1)
@@ -374,7 +396,7 @@ def score_from_distance(distance: float, scale: float) -> float:
 
 
 def compare_sequences(reference: np.ndarray, submission: np.ndarray, scale: float) -> dict[str, Any]:
-    distance = dtw_distance(reference, submission)
+    distance = dtw_distance(reference, submission, weights=movement_weights(reference, submission))
     return {
         "score": round(score_from_distance(distance, scale), 2),
         "raw_distance": round(distance, 4),
