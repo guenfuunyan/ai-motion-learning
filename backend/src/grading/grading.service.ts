@@ -1,4 +1,4 @@
-import { Injectable, StreamableFile } from '@nestjs/common';
+import { Injectable, NotFoundException, StreamableFile } from '@nestjs/common';
 import { Prisma, User } from '@prisma/client';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -11,6 +11,7 @@ import { ResponseCode } from '../enums/response-code.enum.ts';
 import { GRADING_STATUS, resolveGradingMode } from './grading-mode.ts';
 import { notifyGradingResult } from './grading-notification.ts';
 import { parsePoseSequence } from './pose-sequence.ts';
+import { gradingImagePath, gradingResultDir, readGradingReport } from './grading-report.ts';
 
 // Tài khoản hệ thống (seed bằng migration) là tác giả của các comment điểm tự động.
 export const SYSTEM_BOT_USER_ID = '00000000-0000-0000-0000-000000000001';
@@ -28,9 +29,7 @@ export class GradingService {
     ) {}
 
     private resultDir(): string {
-        return path.resolve(
-            process.env.GRADING_RESULT_DIR || path.join(process.cwd(), 'data', 'grading-results'),
-        );
+        return gradingResultDir();
     }
 
     private resultPath(postId: string): string {
@@ -335,8 +334,59 @@ export class GradingService {
         };
     }
 
+    /** Chủ bài hoặc GV của khóa học xem báo cáo giải thích điểm: điểm trừ từng đoạn và ảnh so sánh. */
+    async getGradingReport(token: string, postId: string) {
+        await this.findResultPost(token, postId);
+        const report = await readGradingReport(postId);
+        if (!report) {
+            throw new ApiException(ResponseCode.NO_DATA, 'No grading report');
+        }
+        return {
+            ...report,
+            sides: report.sides.map((side) => ({
+                ...side,
+                report: {
+                    ...side.report,
+                    segments: side.report.segments.map((segment) => ({
+                        ...segment,
+                        image_url: segment.image
+                            ? this.mediaService.apiUrl(`grading_images/${segment.image}`)
+                            : '',
+                    })),
+                },
+            })),
+        };
+    }
+
+    /** Ảnh trong báo cáo; tên là uuid ngẫu nhiên nên link chỉ người xem báo cáo biết, như link video. */
+    getReportImage(name: string): StreamableFile {
+        const file = gradingImagePath(name);
+        if (!file) {
+            throw new NotFoundException('Image not found');
+        }
+        return new StreamableFile(fs.createReadStream(file), { type: 'image/jpeg' });
+    }
+
     /** Chủ bài hoặc GV của khóa học tải lại file zip kết quả (HTML + dữ liệu). */
     async getGradingResult(token: string, postId: string): Promise<StreamableFile> {
+        const post = await this.findResultPost(token, postId);
+        if (!post.gradingResultFile) {
+            throw new ApiException(ResponseCode.NO_DATA, 'No result file');
+        }
+
+        const filePath = this.resultPath(post.id);
+        if (!fs.existsSync(filePath)) {
+            throw new ApiException(ResponseCode.NO_DATA, 'No result file');
+        }
+
+        return new StreamableFile(fs.createReadStream(filePath), {
+            type: 'application/zip',
+            disposition: `attachment; filename="grading-${post.id}.zip"`,
+        });
+    }
+
+    /** Bài nộp mà người gọi được xem kết quả: chủ bài hoặc GV của khóa học (và không bị chặn). */
+    private async findResultPost(token: string, postId: string) {
         const user = await this.authenticate(token);
 
         const post = await this.prisma.post.findUnique({ where: { id: postId } });
@@ -353,18 +403,6 @@ export class GradingService {
         if (!isOwner && (await this.isBlockedBetween(user.id, post.ownerId))) {
             throw new ApiException(ResponseCode.NOT_ACCESS, 'Not access');
         }
-        if (!post.gradingResultFile) {
-            throw new ApiException(ResponseCode.NO_DATA, 'No result file');
-        }
-
-        const filePath = this.resultPath(post.id);
-        if (!fs.existsSync(filePath)) {
-            throw new ApiException(ResponseCode.NO_DATA, 'No result file');
-        }
-
-        return new StreamableFile(fs.createReadStream(filePath), {
-            type: 'application/zip',
-            disposition: `attachment; filename="grading-${post.id}.zip"`,
-        });
+        return post;
     }
 }

@@ -197,6 +197,11 @@ export class MediaService {
     /**
      * Helper to convert direct storage URLs to proxied URLs for backward compatibility
      */
+    /** Địa chỉ đầy đủ của một route của chính backend, ví dụ grading_images/<tên>.jpg. */
+    apiUrl(route: string): string {
+        return `${this.serverUrl}/${this.it4788Prefix}/${route}`;
+    }
+
     getProxiedUrl(originalUrl: string): string {
         if (!originalUrl) {
             return originalUrl;

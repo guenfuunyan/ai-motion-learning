@@ -1,3 +1,5 @@
+import { ApiTags } from '@nestjs/swagger';
+import { ApiMultipart } from '../common/swagger.ts';
 import {
     Controller,
     Post,
@@ -21,6 +23,7 @@ import {
 } from './auth.dto.ts';
 import { ApiResponse } from '../common/dto/api-response.dto.ts';
 
+@ApiTags('auth')
 @Controller()
 export class AuthController {
     constructor(
@@ -65,6 +68,7 @@ export class AuthController {
 
     @Post('change_info_after_signup')
     @HttpCode(HttpStatus.OK)
+    @ApiMultipart(ChangeInfoAfterSignupDto, 'avatar')
     @UseInterceptors(FileFieldsInterceptor([{ name: 'avatar', maxCount: 1 }]))
     async changeInfoAfterSignup(
         @Body() dto: ChangeInfoAfterSignupDto,

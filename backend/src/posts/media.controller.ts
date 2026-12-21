@@ -1,8 +1,10 @@
+import { ApiTags } from '@nestjs/swagger';
 import { Controller, Get, Param, Res, Headers, HttpStatus, Query } from '@nestjs/common';
 import { MediaService } from './media.service';
 import type { Response } from 'express';
 import { Readable, pipeline } from 'stream';
 
+@ApiTags('videos')
 @Controller('videos')
 export class MediaController {
     constructor(private readonly mediaService: MediaService) {}

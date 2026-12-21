@@ -56,3 +56,6 @@ pids
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 /generated/prisma
+
+# Báo cáo giải thích điểm do AI chấm sinh ra khi chạy (JSON + ảnh)
+/data/

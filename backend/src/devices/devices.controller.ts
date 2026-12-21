@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import { Controller, Post, Body, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
 import { DevicesService } from './devices.service.ts';
 import { SetDevtokenDto } from './devices.dto.ts';
@@ -8,6 +9,7 @@ import { ResponseCode } from '../enums/response-code.enum.ts';
 import { type User } from '@prisma/client';
 import { ApiException } from '../common/exceptions/api.exception.ts';
 
+@ApiTags('devices')
 @Controller()
 export class DevicesController {
     constructor(private readonly devicesService: DevicesService) {}

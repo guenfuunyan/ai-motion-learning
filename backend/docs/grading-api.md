@@ -12,8 +12,8 @@ Tạo bài viết mới. Nếu bài viết có `exercise_id`, hệ thống sẽ 
 |---|---|---|---|
 | `token` | string | ✅ | Token xác thực người dùng |
 | `exercise_id` | string | ❌ | ID bài tập gốc của GV. Nếu có → kích hoạt auto-grading |
-| `left_video` | file | ❌ | Video tay trái |
-| `right_video` | file | ❌ | Video tay phải |
+| `left_video` | file | ❌ | Video góc trái (cần ít nhất một trong hai video) |
+| `right_video` | file | ❌ | Video góc phải |
 | `described` | string | ❌ | Nội dung mô tả bài viết |
 | `device_master` | string | ✅ | Thiết bị chính |
 | `device_slave` | string | ❌ | Thiết bị phụ |
@@ -34,6 +34,12 @@ Tạo bài viết mới. Nếu bài viết có `exercise_id`, hệ thống sẽ 
 
 > Sau khi nhận response `200 OK`, hệ thống bắt đầu chấm điểm nền.
 > Client cần gọi `get_comment` sau **~10–15 giây** để lấy kết quả.
+
+> **Góc video của bài nộp phải khớp bài mẫu** (chỉ áp dụng cho HV nộp bài, có `exercise_id`):
+> bài mẫu có cả `left_video` và `right_video` thì phải nộp đủ cả hai; bài mẫu chỉ có một góc thì chỉ nộp đúng góc đó,
+> góc còn lại để trống. Sai thì trả `1004` (`Parameter value is invalid`) kèm `message` tiếng Việt nói rõ, không tạo bài.
+> `get_post` / `get_list_posts` / `search` trả thêm `side` (`left` hoặc `right`) cho mỗi phần tử của `video[]`
+> để client biết bài mẫu có những góc nào.
 
 ---
 
@@ -117,6 +123,70 @@ Comment do hệ thống tạo có `poster.id = "00000000-0000-0000-0000-00000000
 > Khi xảy ra bất kỳ lỗi nào trong quá trình tự động chấm điểm (lỗi kết nối, lỗi API chấm điểm, lỗi hạ tầng không khởi tạo được instance GPU,...), Mercari-server sẽ tạo comment của Hệ thống với nội dung lỗi cố định là:
 > `"There are no longer any instances available with the requested specifications. Please refresh and try again."`
 > Client chỉ cần hiển thị nguyên văn nội dung của trường `comment` này lên màn hình.
+
+---
+
+## POST `/it4788/get_grading_report`
+
+Giải thích điểm của một bài nộp: **cách tính**, **trừ bao nhiêu điểm ở đoạn nào, vì sao**, kèm ảnh so sánh bộ xương (khung giáo viên bên trái, khung học viên bên phải, xương lệch tô đỏ). Chủ bài nộp hoặc GV của khóa học xem được. Chỉ có với bài chấm bằng AI server (không có với bài chấm bằng máy tính cá nhân) và bài chấm sau khi tính năng này ra đời; bài cũ cần GV bấm chấm lại.
+
+### Request Body (`application/json`)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `token` | string | ✅ | Token của người dùng |
+| `id` | string | ✅ | ID bài nộp của học viên |
+
+### Response `200 OK`
+
+```json
+{
+    "code": "1000",
+    "message": "OK",
+    "data": {
+        "average_score": 45.73,
+        "sides": [
+            {
+                "side": "left",
+                "label": "Video trái",
+                "score": 45.73,
+                "raw_distance": 11.7358,
+                "report": {
+                    "score_scale_degrees": 15,
+                    "total_deduction": 54.27,
+                    "deciding_joints": [{ "label": "góc khuỷu tay phải", "share_percent": 21.4 }],
+                    "segments": [
+                        {
+                            "index": 1,
+                            "student_start_s": 0.0,
+                            "student_end_s": 4.2,
+                            "deduction": 15.11,
+                            "share_percent": 27.8,
+                            "reason": "Lệch nhiều nhất khi học viên ở giây 0.5 so với giáo viên ở giây 0.6: góc khuỷu tay phải: giáo viên 105°, học viên 155° (lệch 50°); …",
+                            "joints": [{ "label": "góc khuỷu tay phải", "teacher_deg": 105, "student_deg": 155, "difference_deg": 50 }],
+                            "image_url": "http://localhost:3000/it4788/grading_images/<uuid>.jpg"
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+}
+```
+
+- `score = 100 × e^(−raw_distance / score_scale_degrees)`: `raw_distance` là chênh lệch góc trung bình (độ) giữa hai chuyển động sau khi căn thời gian bằng DTW, khớp cử động nhiều trong bài tính nặng hơn. Điểm cuối của bài là trung bình các góc quay.
+- `deduction` của các đoạn cộng lại bằng `total_deduction` = `100 − score` của góc đó.
+- `image_url` là chuỗi rỗng nếu không dựng được ảnh. Ảnh lấy bằng `GET /it4788/grading_images/{uuid}.jpg` (không cần token; tên là UUID ngẫu nhiên).
+- Bộ xương trong ảnh do MediaPipe vẽ để minh họa; điểm tính từ các góc khớp của engine chấm (MediaPipe hoặc GVHMR).
+
+### Error Responses
+
+| Code | Message | Mô tả |
+|---|---|---|
+| `9998` | Token is invalid | Token không hợp lệ hoặc hết hạn |
+| `9992` | Post not found | Bài viết không tồn tại |
+| `1009` | Not access | Không phải chủ bài và không phải GV của khóa học |
+| `9994` | No data | Bài này chưa có báo cáo giải thích |
 
 ---
 

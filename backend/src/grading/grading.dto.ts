@@ -14,6 +14,17 @@ export class GetGradingTasksDto {
     count?: string;
 }
 
+export class GetGradingReportDto {
+    @IsString()
+    @IsNotEmpty()
+    token: string;
+
+    /** ID bài nộp của HV. */
+    @IsString()
+    @IsNotEmpty()
+    id: string;
+}
+
 export class GetTeacherPoseDto {
     @IsString()
     @IsNotEmpty()

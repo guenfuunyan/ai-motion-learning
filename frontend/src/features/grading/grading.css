@@ -15,3 +15,14 @@
 .grading-original { font-size: var(--fs-sm); }
 .grading-original summary { cursor: pointer; color: var(--accent-ink); }
 .grading-original p { margin: 6px 0 0; }
+.grading-report { margin-top: 12px; font-size: var(--fs-sm); }
+.grading-report summary { cursor: pointer; font-weight: 600; color: var(--accent-ink); }
+.grading-report ol { margin: 8px 0; padding-left: 1.25rem; }
+.grading-report li + li { margin-top: 4px; }
+.grading-side { margin-top: 16px; }
+.grading-side h3 { margin: 0 0 4px; font-size: var(--fs-md); }
+.grading-segments { list-style: none; padding: 0; }
+.grading-segments li { margin-top: 12px; padding: 12px; background: var(--color-background); border-radius: var(--r-control); }
+.grading-segments h4 { margin: 0 0 6px; font-size: var(--fs-sm); font-weight: 500; }
+.grading-segments img { display: block; width: 100%; max-width: 560px; height: auto; margin-top: 8px; border-radius: var(--r-control); }
+.grading-muted { color: var(--color-text-secondary); }

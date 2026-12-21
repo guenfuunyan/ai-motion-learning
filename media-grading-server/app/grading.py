@@ -20,16 +20,17 @@ def engine_name() -> str:
     return os.getenv("GRADING_ENGINE", "pose2d").strip().lower()
 
 
-def grade_pair(reference_video_path: str, student_video_path: str) -> dict[str, Any]:
+def grade_pair(reference_video_path: str, student_video_path: str, report_dir: str | None = None) -> dict[str, Any]:
+    """``report_dir``: when given, the engine also writes its explanation (pictures) there and returns it as ``report``."""
     engine = engine_name()
     if engine == "mock":
         if not Path(reference_video_path).is_file() or not Path(student_video_path).is_file():
             raise FileNotFoundError("One or both videos are missing from local storage")
         return {"score": 0.0, "raw_distance": 0.0, "is_mock": True, "engine": "mock"}
     if engine == "pose2d":
-        return pose2d.grade_pair(reference_video_path, student_video_path)
+        return pose2d.grade_pair(reference_video_path, student_video_path, report_dir)
     if engine == "gvhmr":
-        return gvhmr_engine.grade_pair(reference_video_path, student_video_path)
+        return gvhmr_engine.grade_pair(reference_video_path, student_video_path, report_dir)
     raise GradingConfigurationError(f"Unknown GRADING_ENGINE '{engine}' (use 'pose2d', 'gvhmr' or 'mock')")
 
 

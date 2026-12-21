@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import { Controller, Post, Body, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
 import { SettingsService } from './settings.service.ts';
 import { GetPushSettingsDto, SetPushSettingsDto } from './settings.dto.ts';
@@ -6,6 +7,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator.ts';
 import type { User } from '@prisma/client';
 import { ApiResponse } from '../common/dto/api-response.dto.ts';
 
+@ApiTags('settings')
 @Controller()
 export class SettingsController {
     constructor(private readonly settingsService: SettingsService) {}

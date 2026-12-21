@@ -43,6 +43,8 @@ curl -L -o models/pose_landmarker_full.task \
 4. Không nhận ra người trong video (chiếm < 30% khung hình) hoặc không đọc được file → job `failed` kèm lý do tiếng Anh ngắn, **không** có điểm giả.
 5. Kết quả trích xuất tư thế của từng video được cache ở `data/pose-cache/`, nên video mẫu của GV chỉ xử lý một lần.
 
+6. **Giải thích điểm.** Khi `grade_pair` được gọi với thư mục báo cáo (job nào cũng có), kết quả có thêm `job_output.report`: đường DTW được cắt thành 4 đoạn theo thời gian của học viên, điểm trừ `100 - score` chia cho từng đoạn theo tổng chi phí bước của đoạn đó (cộng lại đúng bằng tổng điểm trừ), mỗi đoạn nêu khung hình lệch nhất, tối đa 3 góc lệch ≥ 5° (giáo viên bao nhiêu độ, học viên bao nhiêu độ) và một ảnh `seg-N.jpg`: khung giáo viên bên trái, khung học viên bên phải, bộ xương MediaPipe 2D vẽ lên, xương lệch tô đỏ. Ảnh lấy bằng `GET /v1/jobs/<job-id>/report/seg-N.jpg` (cùng header xác thực). Bộ xương trong ảnh luôn do MediaPipe vẽ để minh họa (kể cả khi điểm tính bằng GVHMR; `report.skeleton_source = "mediapipe"`); điểm vẫn tính từ các góc của engine chấm. Lỗi khi dựng báo cáo chỉ làm mất `report` (có `report_error`), **không** làm job lỗi.
+
 Giới hạn đã biết: đây là so khớp chuyển động, không phán đoán "đúng/sai kỹ thuật"; hệ số `POSE_SCORE_SCALE` cần hiệu chỉnh bằng các ví dụ do giảng viên chấm. Trên bộ video của nhóm (66 clip), cùng một động tác bản đúng/sai lệch trung vị ~5-9° (trước khi có trọng số ~5-7°), hai động tác khác nhau ~25-32° (trước đây ~17-22°); trung vị 9/17 góc gần như đứng yên trong video mẫu. Chạy trên CPU, khoảng 3 giây/video.
 
 ## Engine GVHMR (tùy chọn, 3D)

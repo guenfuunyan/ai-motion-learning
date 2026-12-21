@@ -15,7 +15,7 @@ from typing import Iterator
 
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Header, HTTPException, UploadFile
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from app.grading import engine_name, engine_ready, grade_pair
@@ -24,6 +24,7 @@ load_dotenv()
 
 DATA_DIR = Path(os.getenv("MEDIA_DATA_DIR", "./data")).resolve()
 VIDEO_DIR = DATA_DIR / "videos"
+REPORT_DIR = DATA_DIR / "reports"  # explanation pictures of each job: reports/<job_id>/seg-N.jpg
 DATABASE_PATH = DATA_DIR / "jobs.sqlite3"
 API_KEY = os.getenv("MEDIA_API_KEY", "local-dev-key")
 API_SUBJECT = os.getenv("MEDIA_API_SUBJECT", "local-dev")
@@ -233,6 +234,7 @@ async def run_grading_job(job_id: str) -> None:
             grade_pair,
             str(get_video(row["source_video_id_a"])[0]),
             str(get_video(row["source_video_id_b"])[0]),
+            str(REPORT_DIR / job_id),
         )
         if not isinstance(result.get("score"), (int, float)) or not isinstance(result.get("raw_distance"), (int, float)):
             raise ValueError("Grading adapter must return numeric score and raw_distance")
@@ -250,6 +252,17 @@ async def run_grading_job(job_id: str) -> None:
                 "UPDATE jobs SET status = 'failed', error_summary = ?, updated_at = ? WHERE job_id = ?",
                 (f"{type(error).__name__}: {error}"[:500], utc_now(), job_id),
             )
+
+
+@app.get("/v1/jobs/{job_id}/report/{name}", dependencies=[Depends(require_auth)])
+def get_job_report_image(job_id: str, name: str) -> FileResponse:
+    # Both parts come from the URL: accept only the exact shapes this server writes.
+    if not re.fullmatch(r"[0-9a-f-]{36}", job_id) or not re.fullmatch(r"seg-\d{1,2}\.jpg", name):
+        raise HTTPException(status_code=404, detail="Report image not found")
+    path = REPORT_DIR / job_id / name
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Report image not found")
+    return FileResponse(path, media_type="image/jpeg")
 
 
 @app.get("/v1/jobs/{job_id}", dependencies=[Depends(require_auth)])

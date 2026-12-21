@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import { Controller, Post, Body, HttpCode, HttpStatus } from '@nestjs/common';
 import { CoursesService } from './courses.service.ts';
 import {
@@ -10,6 +11,7 @@ import {
 } from './courses.dto.ts';
 import { ApiResponse } from '../common/dto/api-response.dto.ts';
 
+@ApiTags('courses')
 @Controller()
 export class CoursesController {
     constructor(private readonly coursesService: CoursesService) {}

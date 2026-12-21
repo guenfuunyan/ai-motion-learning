@@ -13,6 +13,7 @@ import { SearchService } from '../search/search.service.ts';
 import 'multer';
 import { GRADING_STATUS, resolveGradingMode } from '../grading/grading-mode.ts';
 import { notifyGradingResult } from '../grading/grading-notification.ts';
+import { saveGradingReport, type SideReport } from '../grading/grading-report.ts';
 import { randomUUID } from 'node:crypto';
 import { assertPostWordLimit, courseHashtag, exerciseHashtag, withLeadingTags } from './post-text.ts';
 
@@ -1754,7 +1755,12 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
         subject: string,
         teacherVideoId: string,
         studentVideoId: string,
-    ): Promise<{ score: number; rawDistance: number }> {
+    ): Promise<{
+        score: number;
+        rawDistance: number;
+        jobId: string;
+        report?: SideReport['report'];
+    }> {
         const response = await fetch(`${baseUrl}/v1/pose-grade/jobs`, {
             method: 'POST',
             headers: {
@@ -1843,7 +1849,11 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
 
             const checkData = (await checkResponse.json()) as {
                 status: string;
-                job_output?: { score?: number; raw_distance?: number };
+                job_output?: {
+                    score?: number;
+                    raw_distance?: number;
+                    report?: SideReport['report'];
+                };
                 error_summary?: string;
             };
 
@@ -1860,7 +1870,13 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
                         `Grading job ${jobId} returned an invalid score or raw_distance.`,
                     );
                 }
-                return { score, rawDistance };
+                const report = checkData.job_output?.report;
+                return {
+                    score,
+                    rawDistance,
+                    jobId,
+                    report: Array.isArray(report?.segments) ? report : undefined,
+                };
             }
             if (checkData.status === 'failed') {
                 console.error(`[PoseGrade] Job ${jobId} failed on server.`);
@@ -1909,13 +1925,20 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
             return;
         }
 
-        const sides: { label: string; student?: string | null; teacher?: string | null }[] = [
+        const sides: {
+            side: 'left' | 'right';
+            label: string;
+            student?: string | null;
+            teacher?: string | null;
+        }[] = [
             {
+                side: 'left',
                 label: 'Video trái',
                 student: this.extractVideoId(studentPost.leftVideo),
                 teacher: this.extractVideoId(exercisePost.leftVideo),
             },
             {
+                side: 'right',
                 label: 'Video phải',
                 student: this.extractVideoId(studentPost.rightVideo),
                 teacher: this.extractVideoId(exercisePost.rightVideo),
@@ -1950,7 +1973,14 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
             console.log(`[PoseGrade] Submitting sequential jobs for student post ${studentPostId}`);
 
             // Chạy tuần tự để tránh quá tải GPU
-            const results: { label: string; score: number; rawDistance: number }[] = [];
+            const results: {
+                side: 'left' | 'right';
+                label: string;
+                score: number;
+                rawDistance: number;
+                jobId: string;
+                report?: SideReport['report'];
+            }[] = [];
             for (const pair of pairs) {
                 const result = await this.runGradingJob(
                     baseUrl,
@@ -1959,7 +1989,7 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
                     pair.teacher as string,
                     pair.student as string,
                 );
-                results.push({ label: pair.label, ...result });
+                results.push({ side: pair.side, label: pair.label, ...result });
             }
 
             const averageScore = results.reduce((sum, r) => sum + r.score, 0) / results.length;
@@ -1967,6 +1997,26 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
             console.log(
                 `[PoseGrade] Graded ${results.length} video(s) for post ${studentPostId}, avg: ${averageScore}`,
             );
+
+            // Báo cáo phải có trước bình luận điểm: giao diện thấy điểm là đi lấy báo cáo ngay.
+            // Lỗi ở đây không được làm hỏng việc chấm điểm.
+            try {
+                const withReport = results.flatMap(({ report, ...side }) =>
+                    report
+                        ? [{ side: side.side, label: side.label, jobId: side.jobId, score: side.score, raw_distance: side.rawDistance, report }]
+                        : [],
+                );
+                if (withReport.length > 0) {
+                    await saveGradingReport(
+                        studentPostId,
+                        { baseUrl, apiKey, subject },
+                        averageScore,
+                        withReport,
+                    );
+                }
+            } catch (error) {
+                console.error('[PoseGrade] Cannot save the grading report:', error);
+            }
 
             await this.prisma.comment.create({
                 data: {
