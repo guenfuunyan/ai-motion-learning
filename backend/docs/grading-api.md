@@ -12,8 +12,8 @@ Tạo bài viết mới. Nếu bài viết có `exercise_id`, hệ thống sẽ 
 |---|---|---|---|
 | `token` | string | ✅ | Token xác thực người dùng |
 | `exercise_id` | string | ❌ | ID bài tập gốc của GV. Nếu có → kích hoạt auto-grading |
-| `left_video` | file | ❌ | Video tay trái |
-| `right_video` | file | ❌ | Video tay phải |
+| `left_video` | file | ❌ | Video góc trái (cần ít nhất một trong hai video) |
+| `right_video` | file | ❌ | Video góc phải |
 | `described` | string | ❌ | Nội dung mô tả bài viết |
 | `device_master` | string | ✅ | Thiết bị chính |
 | `device_slave` | string | ❌ | Thiết bị phụ |
@@ -34,6 +34,12 @@ Tạo bài viết mới. Nếu bài viết có `exercise_id`, hệ thống sẽ 
 
 > Sau khi nhận response `200 OK`, hệ thống bắt đầu chấm điểm nền.
 > Client cần gọi `get_comment` sau **~10–15 giây** để lấy kết quả.
+
+> **Góc video của bài nộp phải khớp bài mẫu** (chỉ áp dụng cho HV nộp bài, có `exercise_id`):
+> bài mẫu có cả `left_video` và `right_video` thì phải nộp đủ cả hai; bài mẫu chỉ có một góc thì chỉ nộp đúng góc đó,
+> góc còn lại để trống. Sai thì trả `1004` (`Parameter value is invalid`) kèm `message` tiếng Việt nói rõ, không tạo bài.
+> `get_post` / `get_list_posts` / `search` trả thêm `side` (`left` hoặc `right`) cho mỗi phần tử của `video[]`
+> để client biết bài mẫu có những góc nào.
 
 ---
 
