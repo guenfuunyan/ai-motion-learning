@@ -320,7 +320,13 @@ export class GradingService {
             post_id: postId,
             score: score.toString(),
         });
-        await notifyGradingResult(this.prisma, this.eventsGateway, post, GRADING_STATUS.DONE);
+        await notifyGradingResult(
+            this.prisma,
+            this.eventsGateway,
+            post,
+            GRADING_STATUS.DONE,
+            (Math.round(score * 100) / 100).toString(),
+        );
 
         return {
             id: postId,

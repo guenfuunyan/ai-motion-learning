@@ -21,7 +21,7 @@ describe('GradingService', () => {
     const teacher = { id: 'teacher-id', role: 'GV', status: 'ACTIVE', token: 'tt' };
 
     const prisma = {
-        user: { findFirst: jest.fn() },
+        user: { findFirst: jest.fn(), findUnique: jest.fn() },
         post: {
             findUnique: jest.fn(),
             findMany: jest.fn(),
@@ -373,7 +373,45 @@ describe('GradingService', () => {
                         objectId: 'p1',
                     }),
                 });
-                expect(events.sendPushNotification).toHaveBeenCalledTimes(1);
+                expect(events.sendPushNotification).toHaveBeenCalledTimes(2);
+            });
+
+            it('chấm xong: giáo viên của khóa cũng nhận thông báo kèm tên HV và điểm', async () => {
+                prisma.pushSetting.findUnique.mockResolvedValue({ notificationOn: 1, video: 1 });
+                prisma.user.findUnique.mockResolvedValue({ username: 'Lê Minh Dương' });
+                prisma.notification.create.mockResolvedValue(stored('post_graded', 'x'));
+
+                await service.submitGradingResult('st', 'p1', { score: '80.456' });
+
+                expect(prisma.notification.create).toHaveBeenCalledTimes(2);
+                expect(prisma.notification.create).toHaveBeenLastCalledWith({
+                    data: {
+                        userId: 'teacher-id',
+                        type: 'post_graded',
+                        objectId: 'p1',
+                        title: 'Lê Minh Dương đã nộp bài, AI chấm 80.46 điểm',
+                        groupType: 1,
+                        isRead: false,
+                    },
+                });
+                expect(events.sendPushNotification).toHaveBeenLastCalledWith(
+                    'teacher-id',
+                    expect.objectContaining({ type: 'post_graded', object_id: 'p1' }),
+                );
+            });
+
+            it('giáo viên tắt thông báo video: chỉ HV nhận', async () => {
+                prisma.pushSetting.findUnique.mockImplementation(({ where }: { where: { userId: string } }) =>
+                    Promise.resolve({ notificationOn: 1, video: where.userId === 'teacher-id' ? 0 : 1 }),
+                );
+                prisma.notification.create.mockResolvedValue(stored('post_graded', 'x'));
+
+                await service.submitGradingResult('st', 'p1', { score: '80' });
+
+                expect(prisma.notification.create).toHaveBeenCalledTimes(1);
+                expect(prisma.notification.create).toHaveBeenCalledWith({
+                    data: expect.objectContaining({ userId: 'student-id' }),
+                });
             });
 
             it.each([
@@ -403,7 +441,7 @@ describe('GradingService', () => {
                     create: { userId: 'student-id' },
                     update: {},
                 });
-                expect(prisma.notification.create).toHaveBeenCalledTimes(1);
+                expect(prisma.notification.create).toHaveBeenCalledTimes(2);
             });
 
             it('tạo thông báo lỗi không làm hỏng việc chấm điểm', async () => {

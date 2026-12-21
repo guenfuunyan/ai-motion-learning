@@ -1944,6 +1944,7 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
                 this.eventsGateway,
                 studentPost,
                 GRADING_STATUS.DONE,
+                (Math.round(averageScore * 100) / 100).toString(),
             );
         } catch (error) {
             console.error('[PoseGrade] Failed to complete pose grading:', error);
