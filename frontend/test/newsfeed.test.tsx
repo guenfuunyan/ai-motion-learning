@@ -15,7 +15,7 @@ const exercise = {
     id: 'exercise-1',
     described: 'Bài mẫu hai góc',
     author: { id: gv.userId, username: gv.username, role: gv.role },
-    video: [{ url: '/left.mp4' }, { url: '/right.mp4' }],
+    video: [{ url: '/left.mp4', side: 'left' }, { url: '/right.mp4', side: 'right' }],
 };
 const submission = {
     id: 'submission-1',
@@ -80,6 +80,37 @@ describe('luồng Bảng tin và nộp bài', () => {
         expect(calls.find((call) => call.path === 'check_new_item')?.body).toEqual({ last_id: exercise.id, category_id: '' });
     });
 
+    it.each([
+        ['left', 'Video góc trái', 'Video góc phải'],
+        ['right', 'Video góc phải', 'Video góc trái'],
+    ] as const)('bài mẫu chỉ có góc %s: chỉ nộp góc đó, góc kia bị khóa', async (side, usable, locked) => {
+        vi.spyOn(videoCheck, 'validateVideo').mockResolvedValue('');
+        vi.stubGlobal('URL', class extends URL {
+            static createObjectURL() { return 'blob:preview'; }
+            static revokeObjectURL() {}
+        });
+        const oneAngle = { ...exercise, described: 'Bài mẫu một góc', video: [{ url: `/${side}.mp4`, side }] };
+        mockApi(({ path }) => {
+            if (path === 'get_post') return { data: oneAngle };
+            if (path === 'get_user_info') return { data: { id: gv.userId, username: gv.username, role: 'GV', isRelated: '1' } };
+            return { code: '9994' };
+        });
+        setSession(hv);
+        open(`/posts/${exercise.id}`);
+
+        fireEvent.click(await screen.findByRole('button', { name: 'Nộp bài' }));
+        screen.getByRole('dialog', { hidden: true }).setAttribute('open', '');
+        expect(screen.getByLabelText(locked, { selector: 'input' })).toHaveProperty('disabled', true);
+        expect(screen.getByText('Bài mẫu không có góc này, để trống')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Đổi góc trái và phải' })).toBeNull();
+        const send = screen.getByRole('button', { name: 'Gửi bài nộp' });
+        expect(send).toHaveProperty('disabled', true);
+
+        fireEvent.change(screen.getByLabelText(usable, { selector: 'input' }), { target: { files: [new File(['v'], 'mot-goc.mp4', { type: 'video/mp4' })] } });
+        await screen.findByText('mot-goc.mp4');
+        expect(send).toHaveProperty('disabled', false);
+    });
+
     it('hiện tiến độ, gửi hai góc đã đổi và đọc đúng kết quả sau một trang bình luận', async () => {
         vi.spyOn(videoCheck, 'validateVideo').mockResolvedValue('');
         vi.stubGlobal('URL', class extends URL {
@@ -112,9 +143,11 @@ describe('luồng Bảng tin và nộp bài', () => {
         const left = new File(['left'], 'left.mp4', { type: 'video/mp4' });
         const right = new File(['right'], 'right.mp4', { type: 'video/mp4' });
         fireEvent.change(screen.getByLabelText('Video góc trái', { selector: 'input' }), { target: { files: [left] } });
-        await screen.findByText('left.mp4');
+        await screen.findByText('Còn thiếu video góc phải.');
         const send = screen.getByRole('button', { name: 'Gửi bài nộp' });
-        expect(send).toHaveProperty('disabled', false);
+        expect(send).toHaveProperty('disabled', true);
+        fireEvent.click(send);
+        expect(uploads).toHaveLength(0);
         fireEvent.change(screen.getByLabelText('Video góc phải', { selector: 'input' }), { target: { files: [right] } });
         await screen.findByText('right.mp4');
         fireEvent.click(screen.getByRole('button', { name: 'Đổi góc trái và phải' }));

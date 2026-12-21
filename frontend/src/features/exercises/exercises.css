@@ -22,6 +22,7 @@
 .video-input-controls { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; }
 .video-input-controls .file-pick { margin: 0; }
 .video-input-controls input:disabled { cursor: not-allowed; }
+.file-pick:has(input:disabled) .btn { opacity: 0.5; cursor: not-allowed; }
 .video-upload-progress { display: flex; align-items: center; gap: 10px; margin: 12px 0; font-size: var(--fs-sm); }
 .video-upload-progress progress { flex: 1; min-width: 0; height: 12px; accent-color: var(--accent-solid); }
 .video-upload-progress span { font-variant-numeric: tabular-nums; }
