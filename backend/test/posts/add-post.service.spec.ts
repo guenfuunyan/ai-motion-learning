@@ -473,6 +473,52 @@ describe('PostsService - addPost', () => {
             expect(spy).toHaveBeenCalledWith('new-post-id');
             expect(mockEventsGateway.sendToUser).not.toHaveBeenCalled();
         });
+
+        describe('bài nộp phải có đúng các góc của bài mẫu', () => {
+            const submit = (left?: typeof mockFile, right?: typeof mockFile) =>
+                service.addPost('student-token', left, right, 'c', 's', 'teacher-id', 'exercise-id', 'm');
+            const exerciseWith = (leftVideo: string | null, rightVideo: string | null) =>
+                mockPrisma.post.findUnique.mockResolvedValue({ ...exercisePost, leftVideo, rightVideo });
+
+            it.each([
+                ['mẫu hai góc, HV chỉ nộp góc trái', 'L', 'R', true, false],
+                ['mẫu hai góc, HV chỉ nộp góc phải', 'L', 'R', false, true],
+                ['mẫu chỉ góc trái, HV nộp cả hai góc', 'L', null, true, true],
+                ['mẫu chỉ góc trái, HV nộp góc phải', 'L', null, false, true],
+                ['mẫu chỉ góc phải, HV nộp góc trái', null, 'R', true, false],
+                ['mẫu chỉ góc phải, HV nộp cả hai góc', null, 'R', true, true],
+            ])('%s: bị từ chối, không tải video, không tạo bài', async (_name, l, r, hasLeft, hasRight) => {
+                exerciseWith(l, r);
+
+                const error = await submit(hasLeft ? mockFile : undefined, hasRight ? mockFile : undefined).catch(
+                    (e: unknown) => e,
+                );
+
+                expect(error).toBeInstanceOf(ApiException);
+                expect((error as ApiException).code).toBe(ResponseCode.INVALID_PARAMETER_VALUE);
+                expect(mockMediaService.uploadFile).not.toHaveBeenCalled();
+                expect(mockPrisma.post.create).not.toHaveBeenCalled();
+            });
+
+            it.each([
+                ['mẫu hai góc, HV nộp đủ hai', 'L', 'R', true, true],
+                ['mẫu chỉ góc trái, HV nộp góc trái', 'L', null, true, false],
+                ['mẫu chỉ góc phải, HV nộp góc phải', null, 'R', false, true],
+                ['bài mẫu cũ không ghi góc nào thì không chặn', null, null, true, false],
+            ])('%s: được nộp', async (_name, l, r, hasLeft, hasRight) => {
+                exerciseWith(l, r);
+
+                await submit(hasLeft ? mockFile : undefined, hasRight ? mockFile : undefined);
+
+                expect(mockPrisma.post.create).toHaveBeenCalledTimes(1);
+            });
+
+            it('thông báo lỗi nói rõ bài mẫu cần góc nào', async () => {
+                exerciseWith('L', null);
+
+                await expect(submit(undefined, mockFile)).rejects.toThrow('chỉ có video góc trái');
+            });
+        });
     });
 
     describe('triggerPoseGrading', () => {

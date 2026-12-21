@@ -53,6 +53,37 @@ interface PostWithThumbs {
     rightVideoThumb?: string | null;
 }
 
+/** Video thuộc góc nào, để client biết bài mẫu có những góc nào (mảng `video` chỉ có url). */
+function videoSide(
+    post: { leftVideo: string | null; rightVideo: string | null },
+    url: string,
+): 'left' | 'right' | undefined {
+    return url === post.leftVideo ? 'left' : url === post.rightVideo ? 'right' : undefined;
+}
+
+/**
+ * Bài nộp phải có đúng các góc của bài mẫu: mẫu có hai video thì nộp đủ hai,
+ * mẫu chỉ có một góc thì chỉ nộp góc đó và để trống góc kia.
+ */
+function assertSubmissionMatchesExercise(
+    exercise: { leftVideo: string | null; rightVideo: string | null },
+    hasLeft: boolean,
+    hasRight: boolean,
+): void {
+    const needLeft = Boolean(exercise.leftVideo);
+    const needRight = Boolean(exercise.rightVideo);
+    if ((!needLeft && !needRight) || (needLeft === hasLeft && needRight === hasRight)) {
+        return;
+    }
+    const required =
+        needLeft && needRight
+            ? 'Bài mẫu có hai video (góc trái và góc phải), bạn phải nộp đủ cả hai video.'
+            : needLeft
+              ? 'Bài mẫu chỉ có video góc trái, bạn chỉ nộp video góc trái và để trống góc phải.'
+              : 'Bài mẫu chỉ có video góc phải, bạn chỉ nộp video góc phải và để trống góc trái.';
+    throw new ApiException(ResponseCode.INVALID_PARAMETER_VALUE, required);
+}
+
 @Injectable()
 export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
     private readonly logger = new Logger(PostsService.name);
@@ -149,6 +180,7 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
             if (!enrollment) {
                 throw new ApiException(ResponseCode.NOT_ACCESS, 'Student is not enrolled in this course');
             }
+            assertSubmissionMatchesExercise(exercisePost, !!left_video, !!right_video);
             leadingTags = [courseHashtag(exercisePost.ownerId), exerciseHashtag(exercise_id)];
         }
 
@@ -370,6 +402,18 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
                 throw new ApiException(
                     ResponseCode.ACTION_DONE_PREVIOUSLY,
                     'Cannot edit post as students have already submitted',
+                );
+            }
+        }
+
+        // Bài nộp chỉ được đổi video ở các góc mà bài mẫu có.
+        if (post.exerciseId && (left_video || right_video)) {
+            const exercise = await this.prisma.post.findUnique({ where: { id: post.exerciseId } });
+            if (exercise && (exercise.leftVideo || exercise.rightVideo)) {
+                assertSubmissionMatchesExercise(
+                    exercise,
+                    left_video ? true : !!exercise.leftVideo,
+                    right_video ? true : !!exercise.rightVideo,
                 );
             }
         }
@@ -707,6 +751,7 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
                 return {
                     url: this.mediaService.getProxiedUrl(url),
                     thumb: thumbUrl || `thumbnail_${index}.jpg`,
+                    side: videoSide(post, url),
                 };
             });
             responseData.author = author;
@@ -987,6 +1032,7 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
                             return {
                                 url: this.mediaService.getProxiedUrl(url),
                                 thumb: thumbUrl || `thumbnail_${idx}.jpg`,
+                                side: videoSide(post, url),
                             };
                         }),
                         created: (post.createdAt.getTime() / 1000).toString(),
@@ -1232,6 +1278,7 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
                             return {
                                 url: this.mediaService.getProxiedUrl(url),
                                 thumb: thumbUrl || `thumbnail_${idx}.jpg`,
+                                side: videoSide(post, url),
                             };
                         }),
                         created: post.createdAt.toISOString(),

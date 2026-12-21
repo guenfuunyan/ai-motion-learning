@@ -104,6 +104,20 @@ describe('PostsService - getPost', () => {
         expect(result.author?.name).toBe('Teacher 1');
     });
 
+    it('mỗi video báo thuộc góc trái hay phải, để client biết bài mẫu có những góc nào', async () => {
+        jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(mockUser as unknown as User);
+        jest.spyOn(prisma.post, 'findUnique').mockResolvedValue({
+            ...mockPost,
+            media: ['r.mp4'],
+            leftVideo: null,
+            rightVideo: 'r.mp4',
+        } as unknown as Post);
+
+        const result = await service.getPost(mockToken, 'post1');
+
+        expect(result.video).toEqual([expect.objectContaining({ side: 'right' })]);
+    });
+
     it('[TC2] should throw ApiException (TOKEN_INVALID) if token is invalid', async () => {
         jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(null);
 

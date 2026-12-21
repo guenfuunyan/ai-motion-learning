@@ -189,6 +189,28 @@ describe('PostsService - editPost', () => {
             }));
         });
 
+        it('HV không thêm được video ở góc mà bài mẫu không có', async () => {
+            jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(hv);
+            jest.spyOn(prisma.post, 'findUnique')
+                .mockResolvedValueOnce({ ...submission, leftVideo: 'old.mp4', media: ['old.mp4'] } as Post)
+                .mockResolvedValueOnce({ id: 'ex1', leftVideo: 'mau-trai.mp4', rightVideo: null } as Post);
+
+            await expect(service.editPost(mockToken, 'sub1', undefined, undefined, undefined, mockFile))
+                .rejects.toMatchObject({ code: ResponseCode.INVALID_PARAMETER_VALUE });
+            expect(prisma.post.update).not.toHaveBeenCalled();
+        });
+
+        it('HV đổi video ở góc bài mẫu có thì được, bài mẫu hai góc vẫn đổi từng góc', async () => {
+            jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(hv);
+            jest.spyOn(prisma.post, 'findUnique')
+                .mockResolvedValueOnce({ ...submission, leftVideo: 'l.mp4', rightVideo: 'r.mp4', media: ['l.mp4', 'r.mp4'] } as Post)
+                .mockResolvedValueOnce({ id: 'ex1', leftVideo: 'mau-trai.mp4', rightVideo: 'mau-phai.mp4' } as Post);
+
+            await service.editPost(mockToken, 'sub1', undefined, undefined, mockFile);
+
+            expect(prisma.post.update).toHaveBeenCalled();
+        });
+
         it('chỉ sửa mô tả bài nộp thì không chấm lại', async () => {
             jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(hv);
             jest.spyOn(prisma.post, 'findUnique').mockResolvedValue(submission);

@@ -17,7 +17,7 @@ export interface PostResponse {
     like?: string;
     comment?: string;
     is_liked?: string;
-    video?: { url: string; thumb: string }[];
+    video?: { url: string; thumb: string; side?: 'left' | 'right' }[];
     author?: Author;
     exercise_id?: string;
     can_edit?: string;
