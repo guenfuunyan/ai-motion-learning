@@ -6,6 +6,7 @@ import { getSession, useSession } from '../../shared/session/session';
 import { AppButton, ErrorBanner } from '../../shared/ui';
 import { getGrade, regradePost, type GradeResult } from './api';
 import { GradeDetails } from './GradeDetails';
+import { GradeReport } from './GradeReport';
 
 const POLL_INTERVAL = 12_000;
 const MAX_WAIT = 10 * 60_000;
@@ -103,6 +104,7 @@ export function GradePanel({ postId, allowRegrade, cachedOnly }: { postId: strin
                 <>
                     <p className="grading-score" role="status">Điểm: {result.score}</p>
                     {result.detail && <GradeDetails detail={result.detail} />}
+                    {!cachedOnly && <GradeReport postId={postId} />}
                     {(result.htmlUrl || result.zipUrl) && (
                         <div className="row">
                             {result.htmlUrl && <a href={result.htmlUrl} target="_blank" rel="noopener noreferrer">Xem báo cáo HTML</a>}

@@ -59,6 +59,60 @@ export async function getGrade(postId: string, previousFailure?: string, signal?
     }
 }
 
+export interface ReportJoint {
+    label: string;
+    teacher_deg: number;
+    student_deg: number;
+    difference_deg: number;
+}
+
+export interface ReportSegment {
+    index: number;
+    student_start_s: number;
+    student_end_s: number;
+    deduction: number;
+    share_percent: number;
+    reason: string;
+    joints: ReportJoint[];
+    image_url?: string;
+}
+
+export interface SideReport {
+    side: 'left' | 'right';
+    label: string;
+    score: number;
+    raw_distance: number;
+    report: {
+        score_scale_degrees?: number | null;
+        total_deduction: number;
+        deciding_joints?: { label: string; share_percent: number }[];
+        segments: ReportSegment[];
+    };
+}
+
+export interface GradingReport {
+    average_score: number;
+    sides: SideReport[];
+}
+
+/** Báo cáo giải thích điểm (điểm trừ từng đoạn + ảnh bộ xương). Bài chấm kiểu cũ chưa có thì trả undefined. */
+export async function getGradingReport(postId: string, signal?: AbortSignal): Promise<GradingReport | undefined> {
+    const report = await orIfNoData(
+        apiRequest<GradingReport | undefined>('get_grading_report', { body: { id: postId } }),
+        undefined,
+    );
+    signal?.throwIfAborted();
+    if (!Array.isArray(report?.sides)) return;
+    return {
+        average_score: report.average_score,
+        // Chỉ nhận ảnh có địa chỉ http(s) hợp lệ.
+        sides: report.sides.map((side) => ({
+            ...side,
+            report: { ...side.report, segments: side.report.segments.map((s) => ({ ...s, image_url: reportUrl(s.image_url) })) },
+        })),
+    };
+}
+
 export async function regradePost(postId: string): Promise<void> {
     await apiRequest('regrade_post', { body: { id: postId } });
 }
