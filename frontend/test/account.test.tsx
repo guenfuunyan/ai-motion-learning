@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChangePasswordForm } from '../src/features/auth/ChangePasswordForm';
 import { setProfileDetails } from '../src/features/profile/api';
-import { clearSession, setSession } from '../src/shared/session/session';
+import { clearSession, getSession, setSession } from '../src/shared/session/session';
 import { hv, mockApi } from './setup';
 
 beforeEach(() => {
@@ -41,6 +41,34 @@ describe('đổi mật khẩu', () => {
         await screen.findByText('Mật khẩu cũ không chính xác');
         expect(calls[0].path).toBe('change_password');
         expect(calls[0].body).toEqual({ token: 'tok-hv', password: 'abc12345', newPassword: 'xyz67890' });
+    });
+});
+
+describe('đổi mật khẩu thành công', () => {
+    const fill = () => {
+        type('Mật khẩu hiện tại', 'abc12345');
+        type('Mật khẩu mới', 'xyz67890');
+        type('Nhập lại mật khẩu mới', 'xyz67890');
+        save();
+    };
+
+    it('thay token mới vào session và vẫn đăng nhập', async () => {
+        mockApi(() => ({ data: { token: 'tok-moi' } }));
+        const onSaved = vi.fn();
+        render(<ChangePasswordForm onSaved={onSaved} onCancel={() => {}} />);
+        fill();
+        await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+        expect(getSession()).toMatchObject({ token: 'tok-moi', userId: hv.userId, username: hv.username });
+        expect(JSON.parse(localStorage.getItem('aml.session')!).token).toBe('tok-moi');
+    });
+
+    it('server không trả token thì giữ token cũ', async () => {
+        mockApi(() => ({ data: {} }));
+        const onSaved = vi.fn();
+        render(<ChangePasswordForm onSaved={onSaved} onCancel={() => {}} />);
+        fill();
+        await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+        expect(getSession()?.token).toBe(hv.token);
     });
 });
 

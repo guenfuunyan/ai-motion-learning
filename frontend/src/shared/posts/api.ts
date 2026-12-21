@@ -12,15 +12,15 @@ import { toPostSummary, type RawPost } from './normalize';
  * Chỉ phân trang bằng `index`. KHÔNG gửi kèm last_id: backend vừa lọc theo last_id vừa skip theo index
  * nên sẽ nhảy cóc bài.
  */
-export async function listPosts(page: number, userId?: string): Promise<Page<PostSummary>> {
+export async function listPosts(page: number, userId?: string, count = PAGE_SIZE): Promise<Page<PostSummary>> {
     const data = await orIfNoData(
         apiRequest<{ posts: RawPost[] }>('get_list_posts', {
-            body: { index: String(page), count: String(PAGE_SIZE), user_id: userId },
+            body: { index: String(page), count: String(count), user_id: userId },
         }),
         { posts: [] },
     );
     // Server có thể lọc bớt bài rỗng nên còn bài nào thì vẫn cho tải tiếp.
-    return { items: data.posts.map(toPostSummary), hasMore: data.posts.length >= PAGE_SIZE };
+    return { items: data.posts.map(toPostSummary), hasMore: data.posts.length >= count };
 }
 
 export async function getPost(postId: string): Promise<PostSummary> {
@@ -41,9 +41,10 @@ export async function checkNewItems(latestPostId: string): Promise<boolean> {
     return Number(data.new_items) > 0;
 }
 
-// [NOI:BE-02] Route này của backend không nhận token (xem phần cảnh báo bảo mật trong NOI-CODE.md).
+// [NOI:BE-02] Token đi bằng header Authorization: Bearer. Backend chỉ cho chủ bài hoặc GV xóa (người khác nhận 1009).
+// FE đã nối sẵn; cần backend bản có guard (đang chờ BE Lead xác nhận), chưa chạy với backend thật.
 export async function deletePost(postId: string): Promise<void> {
     const userId = getSession()?.userId;
-    await apiRequest(`delete_post/${encodeURIComponent(postId)}`, { method: 'DELETE', auth: false });
+    await apiRequest(`delete_post/${encodeURIComponent(postId)}`, { method: 'DELETE', auth: 'header' });
     invalidatePosts(userId, postId);
 }

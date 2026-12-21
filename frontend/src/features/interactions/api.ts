@@ -21,12 +21,12 @@ export interface CommentPage {
 }
 
 // Bỏ comment điểm của SystemBot: phần đó do màn chấm điểm hiển thị.
-function toPage(raw: RawComments): CommentPage {
+function toPage(raw: RawComments, count = PAGE_SIZE): CommentPage {
     return {
         items: raw.data
             .filter((c) => c.poster?.id !== SYSTEM_BOT_ID)
             .map((c) => ({ id: c.id, text: c.comment ?? '', created: c.created ?? '', poster: c.poster })),
-        hasMore: raw.data.length >= PAGE_SIZE,
+        hasMore: raw.data.length >= count,
         isBlocked: raw.is_blocked === '1',
     };
 }
@@ -37,14 +37,14 @@ export async function likePost(postId: string) {
     return { count: Number(data.like) || 0, liked: data.is_liked === '1' };
 }
 
-export async function getComments(postId: string, page: number): Promise<CommentPage> {
+export async function getComments(postId: string, page: number, count = PAGE_SIZE): Promise<CommentPage> {
     return toPage(
         await orIfNoData(
             apiRequest<RawComments>('get_comment', {
-                body: { id: postId, index: String(page), count: String(PAGE_SIZE) },
+                body: { id: postId, index: String(page), count: String(count) },
             }),
             { data: [], is_blocked: '0' },
-        ),
+        ), count,
     );
 }
 

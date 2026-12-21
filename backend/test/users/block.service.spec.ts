@@ -23,6 +23,8 @@ describe('BlockService - getListBlocks', () => {
                         user: {
                             findUnique: jest.fn(),
                         },
+                        enrollment: { deleteMany: jest.fn() },
+                        enrollmentRequest: { deleteMany: jest.fn() },
                     },
                 },
             ],
@@ -106,6 +108,8 @@ describe('BlockService - setBlock', () => {
                             create: jest.fn(),
                             delete: jest.fn(),
                         },
+                        enrollment: { deleteMany: jest.fn() },
+                        enrollmentRequest: { deleteMany: jest.fn() },
                         user: {
                             findUnique: jest.fn(),
                         },
@@ -131,6 +135,30 @@ describe('BlockService - setBlock', () => {
         await service.setBlock(mockUser as unknown as User, 'user2', '0');
 
         expect(createSpy).toHaveBeenCalled();
+    });
+
+    it.each([
+        ['GV chặn HV', 'GV', 'HV', { teacherId: 'user1', studentId: 'user2' }],
+        ['HV chặn GV', 'HV', 'GV', { teacherId: 'user2', studentId: 'user1' }],
+    ])('%s → HV không còn là người học của khóa và yêu cầu chờ bị bỏ', async (_label, myRole, theirRole, where) => {
+        jest.spyOn(prisma.user, 'findUnique').mockResolvedValue({ ...targetUser, role: theirRole } as unknown as User);
+        jest.spyOn(prisma.block, 'findUnique').mockResolvedValue(null);
+        jest.spyOn(prisma.block, 'create').mockResolvedValue({} as unknown as Block);
+
+        await service.setBlock({ ...mockUser, role: myRole } as unknown as User, 'user2', '0');
+
+        expect(prisma.enrollment.deleteMany).toHaveBeenCalledWith({ where });
+        expect(prisma.enrollmentRequest.deleteMany).toHaveBeenCalledWith({ where });
+    });
+
+    it('hai HV chặn nhau → không đụng tới ghi danh', async () => {
+        jest.spyOn(prisma.user, 'findUnique').mockResolvedValue({ ...targetUser, role: 'HV' } as unknown as User);
+        jest.spyOn(prisma.block, 'findUnique').mockResolvedValue(null);
+        jest.spyOn(prisma.block, 'create').mockResolvedValue({} as unknown as Block);
+
+        await service.setBlock({ ...mockUser, role: 'HV' } as unknown as User, 'user2', '0');
+
+        expect(prisma.enrollment.deleteMany).not.toHaveBeenCalled();
     });
 
     it('should unblock a user successfully', async () => {

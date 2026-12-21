@@ -1,11 +1,14 @@
 import { Injectable, Inject, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.ts';
-import { User, Conversation } from '@prisma/client';
+import { User, Conversation, Message, Prisma } from '@prisma/client';
 import { EventsGateway } from '../events/events.gateway.ts';
 import { UserStatus } from '../enums/users.enum.ts';
 import { IConversationQuery, IConversationCommand } from './conversations.interfaces.ts';
 import { ApiException } from '../common/exceptions/api.exception.ts';
 import { ResponseCode } from '../enums/response-code.enum.ts';
+
+// Thông báo "đã gửi tin nhắn" được tạo ngay sau khi lưu tin; quá khoảng này thì không coi là của tin đó.
+const MESSAGE_NOTIFICATION_WINDOW_MS = 10_000;
 
 @Injectable()
 export class ConversationsService implements IConversationQuery, IConversationCommand {
@@ -39,7 +42,9 @@ export class ConversationsService implements IConversationQuery, IConversationCo
                 isRead: false,
                 isDeleted: false,
             },
+            _count: { _all: true },
         });
+        const unreadByConversation = new Map(numNewMessageCount.map((item) => [item.conversationId, item._count._all]));
 
         const data = await Promise.all(
             conversations.map(async (conv) => {
@@ -49,15 +54,6 @@ export class ConversationsService implements IConversationQuery, IConversationCo
                     where: { conversationId: conv.id, isDeleted: false },
                     orderBy: { createdAt: 'desc' },
                 });
-
-                // const unreadCount = await this.prisma.message.count({
-                //     where: {
-                //         conversationId: conv.id,
-                //         receiverId: user.id,
-                //         isRead: false,
-                //         isDeleted: false,
-                //     },
-                // });
 
                 return {
                     id: conv.id,
@@ -71,9 +67,11 @@ export class ConversationsService implements IConversationQuery, IConversationCo
                               message: lastMessage.content ?? '',
                               created: lastMessage.createdAt.toISOString(),
                               unread: lastMessage.isRead ? '0' : '1',
+                              senderId: lastMessage.senderId,
                           }
                         : null,
                     created: conv.createdAt.toISOString(),
+                    numNewMessage: (unreadByConversation.get(conv.id) ?? 0).toString(),
                 };
             }),
         );
@@ -90,6 +88,7 @@ export class ConversationsService implements IConversationQuery, IConversationCo
         count: number,
         partnerId?: string,
         conversationId?: string,
+        latest = false,
     ) {
         let conversation: (Conversation & { partnerA: User; partnerB: User }) | null = null;
 
@@ -140,7 +139,9 @@ export class ConversationsService implements IConversationQuery, IConversationCo
 
         const messages = await this.prisma.message.findMany({
             where: { conversationId: conversation.id, isDeleted: false },
-            orderBy: { createdAt: 'asc' },
+            orderBy: latest
+                ? [{ createdAt: 'desc' }, { id: 'desc' }]
+                : { createdAt: 'asc' },
             skip: index,
             take: count,
             include: { sender: true, receiver: true },
@@ -190,6 +191,9 @@ export class ConversationsService implements IConversationQuery, IConversationCo
     }
 
     async deleteMessage(user: User, messageId: string) {
+        if (user.status === UserStatus.LOCKED) {
+            throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
+        }
         const message = await this.prisma.message.findUnique({
             where: { id: messageId },
         });
@@ -205,15 +209,17 @@ export class ConversationsService implements IConversationQuery, IConversationCo
             );
         }
 
+        const receiverId = message.senderId === user.id ? message.receiverId : message.senderId;
+        const receiver = await this.prisma.user.findUnique({ where: { id: receiverId } });
+
         await this.prisma.message.update({
             where: { id: messageId },
             data: { isDeleted: true, content: '' },
         });
 
-        const receiverId = message.senderId === user.id ? message.receiverId : message.senderId;
-        const receiver = await this.prisma.user.findUnique({ where: { id: receiverId } });
+        await this.removeMessageNotification(message);
 
-        this.eventsGateway.emitDeleteMessage(receiverId, {
+        const payload = {
             sender: {
                 id: user.id,
                 name: user.username ?? '',
@@ -227,26 +233,68 @@ export class ConversationsService implements IConversationQuery, IConversationCo
             message_id: messageId,
             content: '',
             created: message.createdAt.toISOString(),
-        });
+        };
+        this.eventsGateway.emitDeleteMessage(receiverId, payload);
+        // Người xóa cũng nhận sự kiện để các tab/thiết bị của họ tải lại "tin cuối" của danh sách hội thoại.
+        this.eventsGateway.emitDeleteMessage(user.id, payload);
 
         return {};
     }
 
-    async deleteConversation(user: User, partnerId?: string, conversationId?: string) {
-        const conversation = await this.findConversation(user, partnerId, conversationId);
-
-        if (!conversation) {
-            throw new ApiException(ResponseCode.NO_DATA, 'Conversation not found');
+    /**
+     * Thông báo tin nhắn không lưu id tin nên tìm theo thời điểm: thông báo đầu tiên của người gửi trong
+     * hội thoại, tạo từ lúc lưu tin đến trước tin kế tiếp của cùng người gửi. Lỗi ở đây không làm hỏng việc xóa tin.
+     */
+    private async removeMessageNotification(message: Message): Promise<void> {
+        try {
+            const next = await this.prisma.message.findFirst({
+                where: {
+                    conversationId: message.conversationId,
+                    senderId: message.senderId,
+                    createdAt: { gt: message.createdAt },
+                },
+                orderBy: { createdAt: 'asc' },
+                select: { createdAt: true },
+            });
+            const windowEnd = new Date(
+                message.createdAt.getTime() + MESSAGE_NOTIFICATION_WINDOW_MS,
+            );
+            const notification = await this.prisma.notification.findFirst({
+                where: {
+                    userId: message.receiverId,
+                    actorId: message.senderId,
+                    type: 'message',
+                    objectId: message.conversationId,
+                    createdAt: {
+                        gte: message.createdAt,
+                        lt: next && next.createdAt < windowEnd ? next.createdAt : windowEnd,
+                    },
+                },
+                orderBy: { createdAt: 'asc' },
+                select: { id: true },
+            });
+            if (notification) {
+                await this.prisma.notification.delete({ where: { id: notification.id } });
+            }
+        } catch (error) {
+            console.error('Lỗi khi xóa thông báo của tin nhắn đã xóa', error);
         }
+    }
 
-        await this.prisma.conversation.update({
-            where: { id: conversation.id },
-            data: { isDeleted: true },
-        });
-
-        await this.prisma.message.updateMany({
-            where: { conversationId: conversation.id },
-            data: { isDeleted: true },
+    async deleteConversation(user: User, partnerId?: string, conversationId?: string) {
+        await this.runSerializableTransaction(async (tx) => {
+            const conversation = await this.findConversation(user, partnerId, conversationId, tx);
+            if (!conversation) {
+                throw new ApiException(ResponseCode.NO_DATA, 'Conversation not found');
+            }
+            await tx.conversation.update({
+                where: { id: conversation.id },
+                data: { isDeleted: true },
+            });
+            await tx.message.updateMany({
+                where: { conversationId: conversation.id },
+                data: { isDeleted: true },
+            });
         });
 
         return {};
@@ -258,19 +306,29 @@ export class ConversationsService implements IConversationQuery, IConversationCo
         partnerId?: string,
         conversationId?: string,
     ) {
-        let conversation = await this.findConversation(user, partnerId, conversationId);
+        if (user.status === UserStatus.LOCKED) {
+            throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
+        }
+        const { savedMessage, receiver, receiverId, savedConversationId } = await this.runSerializableTransaction(async (tx) => {
+            let conversation = await this.findConversation(user, partnerId, conversationId, tx);
 
-        if (!conversation && partnerId) {
-            const partner = await this.prisma.user.findUnique({ where: { id: partnerId } });
-            if (!partner || partner.status === UserStatus.LOCKED) {
-                throw new ApiException(ResponseCode.NO_DATA, 'Partner not found');
+            if (!conversation && (conversationId || !partnerId)) {
+                throw new ApiException(ResponseCode.NO_DATA, 'Conversation not found');
             }
 
-            const isBlocked = await this.prisma.block.findFirst({
+            const requestedReceiverId = conversation
+                ? (conversation.partnerAId === user.id ? conversation.partnerBId : conversation.partnerAId)
+                : partnerId!;
+            const receiver = await tx.user.findUnique({ where: { id: requestedReceiverId } });
+            if (!receiver || receiver.status === UserStatus.LOCKED) {
+                throw new ApiException(ResponseCode.NO_DATA, 'Partner not found');
+            }
+            const receiverId = receiver.id;
+            const isBlocked = await tx.block.findFirst({
                 where: {
                     OR: [
-                        { blockerId: user.id, blockedId: partner.id },
-                        { blockerId: partner.id, blockedId: user.id },
+                        { blockerId: user.id, blockedId: receiverId },
+                        { blockerId: receiverId, blockedId: user.id },
                     ],
                 },
             });
@@ -278,46 +336,43 @@ export class ConversationsService implements IConversationQuery, IConversationCo
                 throw new ApiException(ResponseCode.NOT_ACCESS, 'Cannot send message to this user');
             }
 
-            const existingConversation = await this.prisma.conversation.findFirst({
-                where: {
-                    OR: [
-                        { partnerAId: user.id, partnerBId: partner.id },
-                        { partnerAId: partner.id, partnerBId: user.id },
-                    ],
-                },
-            });
-
-            if (existingConversation) {
-                conversation = await this.prisma.conversation.update({
-                    where: { id: existingConversation.id },
-                    data: { isDeleted: false },
-                });
-            } else {
-                conversation = await this.prisma.conversation.create({
-                    data: {
-                        partnerAId: user.id,
-                        partnerBId: partner.id,
+            if (!conversation) {
+                const existingConversation = await tx.conversation.findFirst({
+                    where: {
+                        OR: [
+                            { partnerAId: user.id, partnerBId: receiverId },
+                            { partnerAId: receiverId, partnerBId: user.id },
+                        ],
                     },
                 });
+
+                if (existingConversation) {
+                    conversation = await tx.conversation.update({
+                        where: { id: existingConversation.id },
+                        data: { isDeleted: false },
+                    });
+                } else {
+                    const [partnerAId, partnerBId] = [user.id, receiverId].sort();
+                    conversation = await tx.conversation.create({
+                        data: {
+                            partnerAId,
+                            partnerBId,
+                        },
+                    });
+                }
             }
-        } else if (!conversation) {
-            throw new ApiException(ResponseCode.NO_DATA, 'Conversation not found');
-        }
 
-        const receiverId =
-            conversation.partnerAId === user.id ? conversation.partnerBId : conversation.partnerAId;
-
-        const savedMessage = await this.prisma.message.create({
-            data: {
-                conversationId: conversation.id,
-                senderId: user.id,
-                receiverId: receiverId,
-                content: messageContent,
-                isRead: false,
-            },
-        });
-
-        const receiver = await this.prisma.user.findUnique({ where: { id: receiverId } });
+            const savedMessage = await tx.message.create({
+                data: {
+                    conversationId: conversation.id,
+                    senderId: user.id,
+                    receiverId: receiverId,
+                    content: messageContent,
+                    isRead: false,
+                },
+            });
+            return { savedMessage, receiver, receiverId, savedConversationId: conversation.id };
+        }, true);
 
         this.eventsGateway.sendNewMessage(receiverId, {
             sender: {
@@ -379,14 +434,26 @@ export class ConversationsService implements IConversationQuery, IConversationCo
 
         return {
             messageId: savedMessage.id,
-            conversationId: conversation.id,
+            conversationId: savedConversationId,
             createdAt: savedMessage.createdAt.toISOString(),
         };
     }
 
-    private async findConversation(user: User, partnerId?: string, conversationId?: string) {
+    private async runSerializableTransaction<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>, retryUnique = false): Promise<T> {
+        for (let attempt = 0; ; attempt++) {
+            try {
+                return await this.prisma.$transaction(operation, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+            } catch (error) {
+                const retryable = error instanceof Prisma.PrismaClientKnownRequestError &&
+                    (error.code === 'P2034' || (retryUnique && error.code === 'P2002'));
+                if (!retryable || attempt >= 4) throw error;
+            }
+        }
+    }
+
+    private async findConversation(user: User, partnerId?: string, conversationId?: string, db: Prisma.TransactionClient = this.prisma) {
         if (conversationId) {
-            return this.prisma.conversation.findFirst({
+            return db.conversation.findFirst({
                 where: {
                     id: conversationId,
                     isDeleted: false,
@@ -396,7 +463,7 @@ export class ConversationsService implements IConversationQuery, IConversationCo
         }
 
         if (partnerId) {
-            return this.prisma.conversation.findFirst({
+            return db.conversation.findFirst({
                 where: {
                     OR: [
                         { partnerAId: user.id, partnerBId: partnerId },

@@ -9,6 +9,7 @@ import {
     HttpStatus,
     UseInterceptors,
     UploadedFiles,
+    UseGuards,
 } from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import 'multer';
@@ -31,6 +32,9 @@ import {
     GetListReportsDto,
 } from './posts.dto.ts';
 import { ApiResponse } from '../common/dto/api-response.dto.ts';
+import { TokenGuard } from '../common/guards/token.guard.ts';
+import { CurrentUser } from '../common/decorators/current-user.decorator.ts';
+import type { User } from '@prisma/client';
 
 @Controller()
 export class PostsController {
@@ -104,8 +108,9 @@ export class PostsController {
 
     @Delete('delete_post/:id')
     @HttpCode(HttpStatus.OK)
-    async deletePost(@Param('id') postId: string) {
-        const result = await this.postsService.deletePost(postId);
+    @UseGuards(TokenGuard)
+    async deletePost(@Param('id') postId: string, @CurrentUser() user: User) {
+        const result = await this.postsService.deletePost(postId, user);
         return ApiResponse.success(result);
     }
 

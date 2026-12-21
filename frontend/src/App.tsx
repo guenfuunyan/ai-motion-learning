@@ -15,29 +15,35 @@ import {
 import { AdminPage } from './features/admin/AdminPage';
 import { logout } from './features/auth/api';
 import { CompleteProfilePage, LoginPage, SignupPage, VerifyPage } from './features/auth/pages';
+import { safeFrom } from './features/auth/redirect';
 import { CoursesPage, EnrollmentRequestsPage, MyCoursesPage, StudentsPage } from './features/courses/pages';
 import { ExercisesPage } from './features/exercises/ExercisesPage';
+import { MIN_VIDEO_SECONDS } from './features/exercises/videoCheck';
 import { ProfilePage } from './features/profile/ProfilePage';
 import { SearchPage } from './features/search/SearchPage';
 import { integration } from './integration/registry';
 import type { Role } from './shared/api/types';
 import { isAdmin } from './shared/permissions/permissions';
 import { RoleBadge } from './shared/permissions/RoleBadge';
-import { useSession } from './shared/session/session';
+import { clearSession, getEndReason, getSessionRevision, useSession } from './shared/session/session';
+import { useRealtimeEvent } from './features/realtime';
 import { Avatar, Brand, EmptyState, OfflineBanner, ToastViewport } from './shared/ui';
 
-/** Chưa đăng nhập mới vào được. */
+/** Chưa đăng nhập mới vào được. Đăng nhập/xác minh xong thì quay lại trang đã xin (state.from), mặc định về trang chính. */
 function PublicOnly() {
     const session = useSession();
+    const from = safeFrom(useLocation().state);
     if (!session) return <Outlet />;
-    return <Navigate to={session.needsProfile ? '/complete-profile' : integration.homePath} replace />;
+    if (session.needsProfile) return <Navigate to="/complete-profile" replace state={from ? { from } : undefined} />;
+    return <Navigate to={from ?? integration.homePath} replace />;
 }
 
 function ProfileSetup() {
     const session = useSession();
+    const from = safeFrom(useLocation().state);
     const editing = useSearchParams()[0].has('edit');
     if (!session) return <Navigate to="/login" replace />;
-    if (!session.needsProfile && !editing) return <Navigate to={integration.homePath} replace />;
+    if (!session.needsProfile && !editing) return <Navigate to={from ?? integration.homePath} replace />;
     return <CompleteProfilePage />;
 }
 
@@ -64,12 +70,15 @@ function renderNavIcon(icon: Icon | ReactNode, active: boolean) {
 /** Mọi màn private nằm trong layout này: mất session là bị gỡ ngay và chuyển về login. */
 function PrivateLayout() {
     const session = useSession();
-    const { pathname } = useLocation();
+    const { pathname, search, hash } = useLocation();
     // Thanh tab trên điện thoại cuộn ngang khi nhiều mục: luôn đưa mục đang mở vào tầm nhìn
     useEffect(() => {
         document.querySelector('.rail-nav a.active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }, [pathname]);
-    if (!session) return <Navigate to="/login" replace />;
+    // Tài khoản được đăng nhập ở máy khác: máy này thoát ngay, không đợi lần gọi API kế tiếp mới biết.
+    useRealtimeEvent('logged_in_elsewhere', () => clearSession('elsewhere'));
+    // Hết phiên thì nhớ trang đang mở để đăng nhập lại là quay về đúng chỗ; chủ động đăng xuất thì không.
+    if (!session) return <Navigate to="/login" replace state={getEndReason() === 'logout' ? undefined : { from: pathname + search + hash }} />;
     if (session.needsProfile) return <Navigate to="/complete-profile" replace />;
 
     const links: { to: string; label: string; icon: Icon | ReactNode }[] = [
@@ -90,7 +99,7 @@ function PrivateLayout() {
 
     return (
         // key: đổi tài khoản thì dựng lại toàn bộ, không giữ dữ liệu cũ
-        <div key={session.userId} className="shell">
+        <div key={getSessionRevision()} className="shell">
             <a className="skip-link" href="#main">
                 Bỏ qua điều hướng
             </a>
@@ -98,18 +107,11 @@ function PrivateLayout() {
                 <Link to={integration.homePath} className="brand">
                     <Brand />
                 </Link>
-                <nav className="rail-nav" aria-label="Điều hướng chính">
-                    {links.map(({ to, label, icon }) => (
-                        <NavLink key={to} to={to}>
-                            {({ isActive }) => (
-                                <>
-                                    {renderNavIcon(icon, isActive)}
-                                    {label}
-                                </>
-                            )}
-                        </NavLink>
-                    ))}
-                </nav>
+                {/* Ô tìm kiếm trên thanh trên cùng chỉ để bấm chuột; bàn phím và trình đọc màn hình dùng mục "Tìm kiếm" ở menu */}
+                <Link to="/search" className="topbar-search" aria-hidden="true" tabIndex={-1}>
+                    <MagnifyingGlassIcon size={18} aria-hidden />
+                    <span>Tìm kiếm trên AI Motion</span>
+                </Link>
                 <div className="rail-user">
                     <Link to="/profile" className="person" aria-label="Trang cá nhân">
                         <Avatar src={session.avatar} name={session.username} size={34} />
@@ -124,12 +126,35 @@ function PrivateLayout() {
                     </button>
                 </div>
             </header>
+            <nav className="rail-nav" aria-label="Điều hướng chính">
+                {links.map(({ to, label, icon }) => (
+                    <NavLink key={to} to={to}>
+                        {({ isActive }) => (
+                            <>
+                                {renderNavIcon(icon, isActive)}
+                                {label}
+                            </>
+                        )}
+                    </NavLink>
+                ))}
+            </nav>
             <div className="shell-main">
                 <OfflineBanner />
                 <main id="main" className="content" tabIndex={-1}>
                     <Outlet />
                 </main>
             </div>
+            <aside className="shell-aside" aria-label="Gợi ý">
+                <div className="card">
+                    <p className="aside-title">Mẹo quay video để được chấm đúng</p>
+                    <ul className="aside-tips">
+                        <li>Quay đủ toàn thân, nơi đủ sáng.</li>
+                        <li>Đặt máy cố định; quay một góc, hoặc cả hai góc trái và phải cho chính xác hơn.</li>
+                        <li>Video dài ít nhất {MIN_VIDEO_SECONDS} giây, cùng động tác với bài mẫu.</li>
+                        <li>Chấm điểm mất khoảng 1–3 phút, hãy đợi kết quả hiện ra.</li>
+                    </ul>
+                </div>
+            </aside>
         </div>
     );
 }

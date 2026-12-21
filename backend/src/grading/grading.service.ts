@@ -8,7 +8,8 @@ import { MediaService } from '../posts/media.service';
 import { EventsGateway } from '../events/events.gateway.ts';
 import { ApiException } from '../common/exceptions/api.exception.ts';
 import { ResponseCode } from '../enums/response-code.enum.ts';
-import { GRADING_STATUS } from './grading-mode.ts';
+import { GRADING_STATUS, resolveGradingMode } from './grading-mode.ts';
+import { notifyGradingResult } from './grading-notification.ts';
 import { parsePoseSequence } from './pose-sequence.ts';
 
 // Tài khoản hệ thống (seed bằng migration) là tác giả của các comment điểm tự động.
@@ -218,6 +219,11 @@ export class GradingService {
     ) {
         const user = await this.authenticate(token);
 
+        // Ở chế độ server điểm chỉ do media server ghi; nếu không HV tự gửi điểm cho chính bài mình.
+        if (resolveGradingMode(process.env.GRADING_MODE) === 'server') {
+            throw new ApiException(ResponseCode.NOT_ACCESS, 'Grading results are written by the server');
+        }
+
         const post = await this.prisma.post.findUnique({ where: { id: postId } });
         if (!post) {
             throw new ApiException(ResponseCode.POST_NOT_FOUND, 'Post not found');
@@ -244,6 +250,7 @@ export class GradingService {
                     gradingError: message || 'Chấm điểm thất bại trên máy tính',
                 },
             });
+            await notifyGradingResult(this.prisma, this.eventsGateway, post, GRADING_STATUS.FAILED);
             return { id: postId, grading_status: GRADING_STATUS.FAILED };
         }
 
@@ -313,6 +320,13 @@ export class GradingService {
             post_id: postId,
             score: score.toString(),
         });
+        await notifyGradingResult(
+            this.prisma,
+            this.eventsGateway,
+            post,
+            GRADING_STATUS.DONE,
+            (Math.round(score * 100) / 100).toString(),
+        );
 
         return {
             id: postId,

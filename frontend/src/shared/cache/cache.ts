@@ -39,6 +39,16 @@ export function clearCacheByPrefix(prefix: string) {
     }
 }
 
+export function clearCacheMatching(matches: (key: string) => boolean) {
+    try {
+        Object.keys(localStorage)
+            .filter((key) => key.startsWith(PREFIX) && matches(key.slice(PREFIX.length)))
+            .forEach((key) => localStorage.removeItem(key));
+    } catch {
+        // bỏ qua cache không khả dụng
+    }
+}
+
 /** Gọi khi đăng xuất để không lộ dữ liệu của tài khoản trước. */
 export function clearCache() {
     try {

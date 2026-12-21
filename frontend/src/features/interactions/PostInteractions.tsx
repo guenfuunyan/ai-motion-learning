@@ -18,23 +18,25 @@ export function interactionBlockReason(post: Pick<PostSummary, 'isBlocked' | 'ca
     return '';
 }
 
-export function PostInteractions({ post }: { post: PostSummary }) {
+export function PostInteractions({ post, onRefresh }: {
+    post: PostSummary;
+    onRefresh: (fallback?: { liked: boolean; count: number }) => Promise<void>;
+}) {
     const { userId } = useSession()!;
     const reportKey = `reported:${userId}:${post.id}`;
     const [showComments, setShowComments] = useState(false);
     const [reporting, setReporting] = useState(false);
-    const [added, setAdded] = useState(0);
     const [reported, setReported] = useState(() => !!readCache(reportKey));
     const reason = interactionBlockReason(post);
 
     return (
         <div className="interactions">
             <div className="actions">
-                <LikeButton postId={post.id} initialLiked={post.isLiked} initialCount={post.likeCount} disabled={!!reason} />
+                <LikeButton postId={post.id} liked={post.isLiked} count={post.likeCount} disabled={!!reason} onRefresh={onRefresh} />
                 <AppButton variant="link" aria-expanded={showComments} disabled={!!reason} onClick={() => setShowComments((v) => !v)}>
                     <ChatCircleIcon size={18} weight={showComments ? 'fill' : 'regular'} aria-hidden />
                     <span>
-                        Bình luận <span className="num">{post.commentCount + added}</span>
+                        Bình luận <span className="num">{post.commentCount}</span>
                     </span>
                 </AppButton>
                 {post.author.id !== userId && (
@@ -50,7 +52,7 @@ export function PostInteractions({ post }: { post: PostSummary }) {
                     {reason}
                 </small>
             )}
-            {showComments && !reason && <CommentSection postId={post.id} onAdded={() => setAdded((n) => n + 1)} />}
+            {showComments && !reason && <CommentSection postId={post.id} onAdded={() => { void onRefresh(); }} />}
             {reporting && (
                 <ReportModal
                     postId={post.id}

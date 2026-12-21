@@ -2,7 +2,7 @@
 
 Thư mục này chứa một service FastAPI chạy local, tương thích với API contract trong [`thông tin chung/media-grading-server-local.md`](../th%C3%B4ng%20tin%20chung/media-grading-server-local.md). Service nhận và lưu video, phục vụ download có hỗ trợ HTTP Range, tạo grading job nền và cung cấp trạng thái job cho backend NestJS.
 
-> **Lưu ý:** đây là server mock/storage-only. Server lưu video và job metadata trong SQLite, không chạy AI/model inference, và trả kết quả mock cố định (`score: 0`, `raw_distance: 0`, `is_mock: true`) để kiểm tra tích hợp. Đây **không phải điểm AI thật**.
+> **Chấm điểm:** mặc định server chấm điểm **thật** bằng nhận diện tư thế MediaPipe + DTW (`GRADING_ENGINE=pose2d`, xem mục *Chấm điểm* bên dưới). Đây là điểm tương đồng kỹ thuật theo góc khớp 2D/3D-lite, **không phải** pipeline GVHMR 3D của đề gốc (cần weights/SMPL có license, chưa có trong repo). Đặt `GRADING_ENGINE=mock` để quay lại kết quả giả cố định (`score: 0`, `is_mock: true`) khi chỉ test tích hợp.
 
 ## Cấu trúc
 
@@ -10,9 +10,14 @@ Thư mục này chứa một service FastAPI chạy local, tương thích với 
 media-grading-server/
 ├── app/
 │   ├── __init__.py
-│   ├── grading.py       # Điểm tích hợp model AI (adapter)
+│   ├── grading.py       # Điểm cắm: chọn engine chấm (pose2d / mock)
+│   ├── pose2d.py        # Engine chấm thật: MediaPipe pose -> góc khớp -> DTW
+│   ├── gvhmr_engine.py  # Engine tùy chọn: GVHMR 3D (WSL2 + GPU) -> cùng góc khớp/DTW
+│   ├── gvhmr_runner.py  # Script chạy BÊN TRONG WSL, do gvhmr_engine.py gọi bằng wsl.exe
 │   └── main.py          # Media API, Grading API, lưu trữ SQLite
-├── data/                # Tự tạo khi chạy; video và jobs.sqlite3 (không commit)
+├── data/                # Tự tạo khi chạy; video, jobs.sqlite3, pose-cache/ (không commit)
+├── models/              # pose_landmarker_full.task (tải riêng, không commit)
+├── tests/               # Unit test CPU: python -m unittest discover -s tests
 ├── .env.example
 ├── .gitignore
 └── requirements.txt
@@ -22,6 +27,32 @@ media-grading-server/
 
 - Python 3.11 trở lên.
 - Dùng video mà bạn có quyền xử lý; video có thể chứa dữ liệu cá nhân/sinh trắc học.
+
+## Chấm điểm
+
+1. Tải model tư thế chính thức của Google MediaPipe (Apache-2.0, ~9,4 MB) vào `models/`:
+
+```bash
+mkdir -p models
+curl -L -o models/pose_landmarker_full.task \
+  https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task
+```
+
+2. `GET /health` trả `engine_ready: true` khi thư viện và model sẵn sàng.
+3. Mỗi cặp (video mẫu, video nộp) được lấy mẫu 10 khung hình/giây, trích 17 góc khớp (khuỷu, vai, hông, gối, độ nghiêng chi so với phương thẳng đứng, thân), làm mượt, cắt đoạn đứng yên ở đầu/cuối rồi so bằng DTW có dải Sakoe-Chiba. `raw_distance` là sai khác góc trung bình (độ) dọc đường DTW, **có trọng số theo mức chuyển động của từng góc** (độ lệch chuẩn theo thời gian ở video mẫu hoặc video nộp, góc nào ở cả hai video đều đứng yên chỉ còn 5% trọng số) để các khớp không động đậy không kéo điểm lên; `score = 100 * exp(-raw_distance / POSE_SCORE_SCALE)` (mặc định 15). Video giống hệt cho 100.
+4. Không nhận ra người trong video (chiếm < 30% khung hình) hoặc không đọc được file → job `failed` kèm lý do tiếng Anh ngắn, **không** có điểm giả.
+5. Kết quả trích xuất tư thế của từng video được cache ở `data/pose-cache/`, nên video mẫu của GV chỉ xử lý một lần.
+
+Giới hạn đã biết: đây là so khớp chuyển động, không phán đoán "đúng/sai kỹ thuật"; hệ số `POSE_SCORE_SCALE` cần hiệu chỉnh bằng các ví dụ do giảng viên chấm. Trên bộ video của nhóm (66 clip), cùng một động tác bản đúng/sai lệch trung vị ~5-9° (trước khi có trọng số ~5-7°), hai động tác khác nhau ~25-32° (trước đây ~17-22°); trung vị 9/17 góc gần như đứng yên trong video mẫu. Chạy trên CPU, khoảng 3 giây/video.
+
+## Engine GVHMR (tùy chọn, 3D)
+
+`GRADING_ENGINE=gvhmr` dùng GVHMR để dựng khung xương SMPL 3D từ video, rồi áp dụng đúng phần còn lại của engine `pose2d` (17 góc khớp -> DTW -> `score = 100 * exp(-raw_distance / POSE_SCORE_SCALE)`). Kết quả trả `engine: "gvhmr-3d-dtw"`, `model: "GVHMR"`, `is_mock: false`.
+
+- **Cần**: Windows có WSL2 + GPU NVIDIA, GVHMR đã cài trong WSL (repo + venv CUDA), checkpoint GVHMR và body model SMPL/SMPL-X (tài sản có license, tự tải, không có trong repo). Đường dẫn cấu hình bằng `GVHMR_WSL_REPO`, `GVHMR_WSL_PYTHON`, `GVHMR_CHECKPOINT` (xem `.env.example`).
+- **Giả định camera cố định** (`GVHMR_STATIC_CAMERA=true`): điện thoại đặt trên chân máy khi quay; camera di chuyển sẽ cho kết quả kém.
+- **Chậm hơn nhiều** so với `pose2d` (chạy GPU, vài phút/video, tối đa `GVHMR_TIMEOUT_SECONDS`). Mỗi lần chỉ một job GVHMR; khớp 3D của từng video được cache ở `data/gvhmr-cache/`, nên video mẫu của GV chỉ xử lý một lần. Backend cần timeout/polling dài tương ứng.
+- Thiếu `wsl.exe`, checkpoint, GPU hoặc runner thoát lỗi -> job `failed` kèm lý do (đuôi stderr). `GET /health` báo `engine_ready: true` khi `wsl.exe` có và repo/Python/checkpoint truy cập được trong WSL.
 
 ## Cài đặt và chạy
 

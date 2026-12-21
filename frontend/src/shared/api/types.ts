@@ -12,7 +12,8 @@ export interface UserBrief {
 export interface PostSummary {
     id: string;
     described: string;
-    videos: { url: string; thumb: string }[];
+    /** `side` = video thuộc góc nào (server mới trả); thiếu thì chưa biết. */
+    videos: { url: string; thumb: string; side?: 'left' | 'right' }[];
     author: UserBrief;
     likeCount: number;
     commentCount: number;

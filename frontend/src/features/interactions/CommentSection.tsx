@@ -1,16 +1,18 @@
 // Theo quy tắc: không có nút sửa/xóa bình luận.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, Code } from '../../shared/api/errors';
 import type { Comment } from '../../shared/api/types';
 import { writeCache } from '../../shared/cache/cache';
-import { usePagedList } from '../../shared/hooks/usePagedList';
+import { mergeById, usePagedList } from '../../shared/hooks/usePagedList';
 import { accessLost, invalidatePosts, postKeys } from '../../shared/posts/cache';
-import { getSession, useSession } from '../../shared/session/session';
+import { getSession, getSessionRevision, useSession } from '../../shared/session/session';
 import { Avatar, ListStatus } from '../../shared/ui';
 import { addComment, getComments, type CommentPage } from './api';
 import { CommentInput } from './CommentInput';
 import { formatDateTime } from '../../shared/format/date';
+import { PAGE_SIZE } from '../../config';
+import { useRealtimeEvent } from '../realtime';
 import './interactions.css';
 
 const URL_PATTERN = /(https?:\/\/[^\s]+)/g;
@@ -36,20 +38,29 @@ export function CommentSection({ postId, disabledReason, onAdded }: {
     disabledReason?: string;
     onAdded?: () => void;
 }) {
-    const { userId } = useSession()!;
+    const { userId, token } = useSession()!;
+    const sessionRevision = getSessionRevision();
     const { comments } = postKeys(userId, postId);
     const [blocked, setBlocked] = useState(false);
     const cache = useRef<Comment[]>([]);
+    const mounted = useRef(false);
+    const readRevision = useRef(0);
+    const sessionMatches = () => sessionRevision === getSessionRevision() && getSession()?.userId === userId && getSession()?.token === token;
+    useEffect(() => {
+        mounted.current = true;
+        return () => { mounted.current = false; };
+    }, []);
 
-    async function load(request: Promise<CommentPage>) {
+    async function load(request: Promise<CommentPage>, revision?: number) {
+        const currentRead = () => mounted.current && (revision === undefined || revision === readRevision.current);
         try {
             const page = await request;
-            if (getSession()?.userId !== userId) throw new ApiError(Code.TOKEN_INVALID);
+            if (!sessionMatches()) throw new ApiError(Code.TOKEN_INVALID);
             if (page.isBlocked) throw new ApiError(Code.NOT_ACCESS);
-            setBlocked(false);
+            if (currentRead()) setBlocked(false);
             return page;
         } catch (e) {
-            if (accessLost(e)) {
+            if (sessionMatches() && currentRead() && accessLost(e)) {
                 invalidatePosts(userId, postId);
                 setBlocked(true);
             }
@@ -58,21 +69,43 @@ export function CommentSection({ postId, disabledReason, onAdded }: {
     }
 
     const list = usePagedList({
-        key: comments,
+        key: `${comments}:${token}`,
         cacheKey: comments,
         getId: (c: Comment) => c.id,
-        fetchPage: (page) => load(getComments(postId, page)),
+        fetchPage: (page) => load(getComments(postId, page), ++readRevision.current),
+        fetchPrefix: async (pages, previous) => {
+            const revision = ++readRevision.current;
+            let loadedPages = pages;
+            let page = await load(getComments(postId, 0, loadedPages * PAGE_SIZE), revision);
+            const oldest = previous.at(-1);
+            // Nếu bình luận mới đẩy ranh giới xuống, đọc đủ để bao phủ phạm vi cũ.
+            while (revision === readRevision.current && oldest && page.hasMore && !page.items.some((item) => item.id === oldest.id) &&
+                (!page.items.length || page.items.at(-1)!.created >= oldest.created)) {
+                loadedPages *= 2;
+                page = await load(getComments(postId, 0, loadedPages * PAGE_SIZE), revision);
+            }
+            return { ...page, loadedPages };
+        },
     });
     cache.current = list.items;
 
+    useRealtimeEvent('post_updated', (event) => {
+        if (sessionMatches() && event.postId === postId && event.type === 'comment') list.revalidate();
+    });
+    useRealtimeEvent('reconnected', () => {
+        if (sessionMatches()) list.revalidate();
+    });
+
     async function send(text: string) {
         const result = await load(addComment(postId, text));
-        if (getSession()?.userId !== userId) return;
-        writeCache(comments, result.items);
+        if (!sessionMatches()) return;
         onAdded?.();
-        // Server trả trang mới nhất: đưa lên đầu, giữ các trang cũ đã tải
-        const ids = new Set(result.items.map((c) => c.id));
-        list.setItems([...result.items, ...cache.current.filter((c) => !ids.has(c.id))]);
+        if (!mounted.current) return;
+        const merged = mergeById(result.items, cache.current, (comment) => comment.id)
+            .sort((a, b) => b.created.localeCompare(a.created) || b.id.localeCompare(a.id));
+        list.setItems(merged);
+        writeCache(comments, merged);
+        list.revalidate();
     }
 
     const reason = disabledReason || (blocked ? 'Không thể bình luận vào bài viết này.' : list.loading ? 'Đang tải bình luận…' : '');

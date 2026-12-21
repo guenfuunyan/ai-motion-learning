@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsString, IsOptional, IsNumberString } from 'class-validator';
+import { IsNotEmpty, IsString, IsOptional, IsNumberString, IsIn } from 'class-validator';
 
 export class GetListConversationDto {
     @IsString()
@@ -34,6 +34,10 @@ export class GetConversationDto {
     @IsString()
     @IsOptional()
     conversationId?: string;
+
+    @IsOptional()
+    @IsIn(['0', '1'])
+    latest?: string;
 }
 
 export class SetReadMessageDto {

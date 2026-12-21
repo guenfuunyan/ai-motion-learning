@@ -1,5 +1,184 @@
 # BE2 – Integration Testing & Technical Support
 
+## C3 – Phạm vi Draft Pull Request
+
+Bàn giao các sửa lỗi phần mềm thông thường theo bốn nhóm commit startup/media, access controls, realtime/data integrity và tài liệu. Các thay đổi grading riêng, test regrade, video local và client kiểm thử lịch sử index.js được giữ lại ngoài commit. Phần riêng của regradePost trong posts.service.ts cũng giữ ở working tree.
+
+**Title:** Stabilize backend, access controls, realtime and data integrity
+
+**Review:** BE Lead xác nhận legacy API, quyền truy cập, transaction trên DB thật, credential rotation và lịch sử Git. FE review contract authenticated của Backend, connected nội bộ ở Frontend, session và cache reconnect. Không đưa dữ liệu nhạy cảm vào PR.
+
+**Giới hạn:** Chưa chạy E2E tổng thể sau A1/A2, PostgreSQL concurrency thực, FCM thật. A0.8 vẫn tạm hoãn. Không tuyên bố production-ready. Lịch sử origin/main có credential cũ; C3 loại fallback ở source bàn giao nhưng cần phối hợp BE Lead để thu hồi/rotate và xử lý lịch sử.
+
+## C2 – Trạng thái bàn giao sau A2 (lịch sử)
+
+Nhánh `Cong-fix-backend-realtime-stability` đã được nghiệm thu theo từng giai đoạn. Trạng thái hiện tại là bàn giao để BE Lead và FE review. Chưa nghiệm thu production.
+
+| Hạng mục | Kết quả |
+|---|---|
+| BE2-020 | Sửa lỗi FFmpeg và giới hạn lỗi thumbnail trong request |
+| BE2-015 | Socket.IO lifecycle, 12/12 PASS trước A1/A2 |
+| BE2-019 | Realtime Like/Unlike và Comment, 18/18 PASS trước A1/A2 |
+| Reconnect | Đồng bộ lại dữ liệu REST cho bài viết, bình luận, Chat, Notification, 12/12 PASS trước A1/A2 |
+| A1 | Bảo mật dữ liệu thông thường, các hợp đồng legacy còn chờ quyết định |
+| A2 | Transaction, rollback, concurrency và sự kiện sau ghi thành công, đã kiểm thử với mock/fixture |
+| Backend | Build PASS, 38 suites, 414 PASS, 2 skipped |
+| Frontend | Regression 9 file, 68 PASS |
+| Media API độc lập | 35/35 PASS, không có inference GVHMR thật |
+
+Đọc [TEST_REPORT.md](TEST_REPORT.md) để biết phạm vi bằng chứng, [KNOWN_ISSUES.md](KNOWN_ISSUES.md) để biết các quyết định còn thiếu, [LOCAL_SETUP.md](LOCAL_SETUP.md) để chạy local và [NOTIFICATION_REALTIME_TESTS.md](NOTIFICATION_REALTIME_TESTS.md) để review realtime. Nội dung các mục cũ bên dưới phản ánh những lần bàn giao trước.
+
+### Danh mục bàn giao Git
+
+Dùng Git Windows làm nguồn kiểm tra chính. Baseline trước C2 là 64 file tracked thay đổi, 1481 dòng thêm và 631 dòng xóa. Các file untracked phải được review riêng, vì git diff --stat mặc định không tính chúng.
+
+| Nhóm | File cần review để bàn giao |
+|---|---|
+| Backend source | package.json, .env.example (chỉ mẫu), src/main.ts, src/auth, src/common/guards, src/common/constants/system-bot.ts, src/conversations, src/courses, src/events, src/grading, src/notifications, src/posts, src/users (chỉ các file thay đổi) |
+| Backend test | test/auth, test/conversations, test/courses, test/events, test/grading, test/notifications, test/posts và test/users (các file tracked thay đổi và test mới) |
+| Frontend | src/App.tsx, các file thay đổi thuộc features/auth, chat, interactions, newsfeed, notifications, profile, realtime và shared/api, cache, hooks, posts, session, cùng các test thay đổi |
+| Media API | backend/media-grading-server/app/grading.py (sửa lỗi cú pháp A0 đã nghiệm thu) |
+| Tài liệu | Năm tài liệu BE2 chính và realtime-test/README.md |
+| Công cụ kiểm thử | realtime-test/.gitignore, index.js, package.json, package-lock.json, verified-client.cjs. Review quyền sở hữu, cấu hình và credential trước khi đưa vào PR |
+
+Các file untracked đề xuất bàn giao cùng source/test tương ứng:
+
+- backend/src/common/constants/system-bot.ts
+- backend/test/conversations/conversation-integrity.spec.ts
+- backend/test/events/events.gateway.spec.ts
+- backend/test/events/post-updates.gateway.spec.ts
+- backend/test/posts/media-thumbnail.spec.ts
+- backend/test/posts/regrade-authorization.spec.ts
+- frontend/src/features/interactions/usePostUpdates.ts
+- frontend/test/post-updates.test.tsx
+- frontend/test/reconnect.test.tsx
+
+Giữ lại local và loại khỏi staging các video trong backend/temp_media, log, ảnh/video benchmark, dữ liệu demo, database dump, thư mục cache/build/node_modules, Python venv, model assets và checkpoint. Không đưa .env thực, mật khẩu, token, khóa API, khóa Firebase hoặc kết nối DB có credential vào GitHub. Giữ bằng chứng kiểm thử ở nơi local riêng có quyền truy cập phù hợp. Bản mẫu .env.example chỉ được đưa lên nếu toàn bộ giá trị nhạy cảm là placeholder.
+
+### Kết quả rà soát bí mật và dữ liệu local
+
+Rà soát các dòng thêm trong git diff, tài liệu BE2 và file untracked dạng source/test bằng mẫu credential, URI chứa thông tin xác thực, JWT và private key. Các literal match trong test là dữ liệu fixture. Chưa phát hiện credential thật mới trong các dòng diff được rà soát. Đây là kiểm tra tĩnh theo mẫu, cần review bổ sung trước khi push.
+
+**C3:** đã loại bỏ các fallback credential khỏi MediaService, sử dụng cấu hình môi trường. Credential đã xuất hiện trong lịch sử origin/main trước nhánh hiện tại. BE Lead cần xác nhận thu hồi/rotate và phương án xử lý lịch sử; chưa xác nhận hiệu lực. Không chép giá trị vào tài liệu, log hoặc mô tả PR.
+
+- index.js là công cụ lịch sử, có log payload và báo transport connect. Không sử dụng thông báo đó làm bằng chứng xác thực. verified-client.cjs đọc BE2_SOCKET_TOKEN từ môi trường và đợi event authenticated từ Backend (Frontend chuyển thành connected nội bộ), chỉ log ID, event và thời điểm.
+- File backend/temp_media/temp-video-1797525394230-573530937.mp4 hiện untracked, giữ local.
+- Các đường dẫn ignored quan sát được gồm backend/.env, frontend/.env.local, media-grading-server/.env, backend/dist, frontend/dist, node_modules, media-grading-server/.venv, data và __pycache__. Không stage bằng force. Log/fixture/benchmark ngoài Git cần lưu riêng và rà soát thông tin cá nhân; không xóa hay di chuyển dữ liệu gốc.
+- Không có file staged tại thời điểm rà soát. Công cụ test mới gồm năm file trong docs/be2/realtime-test, review riêng trước khi stage.
+
+### Danh sách tracked thay đổi tại C2
+
+**Backend source/cấu hình (19)**
+
+- `backend/.env.example`
+- `backend/media-grading-server/app/grading.py`
+- `backend/package.json`
+- `backend/src/auth/auth.controller.ts`
+- `backend/src/auth/auth.service.ts`
+- `backend/src/common/guards/token.guard.ts`
+- `backend/src/conversations/conversations.controller.ts`
+- `backend/src/conversations/conversations.dto.ts`
+- `backend/src/conversations/conversations.interfaces.ts`
+- `backend/src/conversations/conversations.service.ts`
+- `backend/src/courses/courses.service.ts`
+- `backend/src/events/events.gateway.ts`
+- `backend/src/grading/grading.service.ts`
+- `backend/src/main.ts`
+- `backend/src/notifications/notifications.service.ts`
+- `backend/src/posts/media.service.ts`
+- `backend/src/posts/posts.service.ts`
+- `backend/src/users/profile.service.ts`
+- `backend/src/users/users.controller.ts`
+
+**Backend test (14)**
+
+- `backend/test/auth/auth.service.spec.ts`
+- `backend/test/conversations/conversations.service.spec.ts`
+- `backend/test/courses/set-request-course.service.spec.ts`
+- `backend/test/grading/grading.service.spec.ts`
+- `backend/test/notifications/notifications.service.spec.ts`
+- `backend/test/posts/add-post.service.spec.ts`
+- `backend/test/posts/edit-post.service.spec.ts`
+- `backend/test/posts/get-comment.service.spec.ts`
+- `backend/test/posts/like-post.service.spec.ts`
+- `backend/test/posts/media.service.spec.ts`
+- `backend/test/posts/report-post.service.spec.ts`
+- `backend/test/posts/set-comment.service.spec.ts`
+- `backend/test/users/profile.service.spec.ts`
+- `backend/test/users/users.controller.spec.ts`
+
+**Tài liệu (6)**
+
+- `docs/be2/KNOWN_ISSUES.md`
+- `docs/be2/LOCAL_SETUP.md`
+- `docs/be2/NOTIFICATION_REALTIME_TESTS.md`
+- `docs/be2/README.md`
+- `docs/be2/TEST_REPORT.md`
+- `docs/be2/realtime-test/README.md`
+
+**Frontend source (25)**
+
+- `frontend/src/App.tsx`
+- `frontend/src/features/auth/api.ts`
+- `frontend/src/features/chat/ChatPage.tsx`
+- `frontend/src/features/chat/api.ts`
+- `frontend/src/features/interactions/CommentSection.tsx`
+- `frontend/src/features/interactions/LikeButton.tsx`
+- `frontend/src/features/interactions/PostInteractions.tsx`
+- `frontend/src/features/interactions/PostItem.tsx`
+- `frontend/src/features/interactions/api.ts`
+- `frontend/src/features/newsfeed/NewsfeedPage.tsx`
+- `frontend/src/features/newsfeed/PostDetailPage.tsx`
+- `frontend/src/features/notifications/NotificationsPage.tsx`
+- `frontend/src/features/notifications/api.ts`
+- `frontend/src/features/profile/ProfilePage.tsx`
+- `frontend/src/features/realtime/events.ts`
+- `frontend/src/features/realtime/index.ts`
+- `frontend/src/features/realtime/socket.ts`
+- `frontend/src/features/realtime/socketClient.ts`
+- `frontend/src/features/realtime/useRealtimeEvent.ts`
+- `frontend/src/shared/api/http.ts`
+- `frontend/src/shared/cache/cache.ts`
+- `frontend/src/shared/hooks/usePagedList.ts`
+- `frontend/src/shared/posts/api.ts`
+- `frontend/src/shared/posts/cache.ts`
+- `frontend/src/shared/session/session.ts`
+
+**Frontend test (4)**
+
+- `frontend/test/cong-realtime-session.test.ts`
+- `frontend/test/newsfeed.test.tsx`
+- `frontend/test/nhan.test.tsx`
+- `frontend/test/ui.test.tsx`
+
+### Đề xuất chia commit sau khi được duyệt
+
+1. BE2-020 – startup và FFmpeg, kèm test media.
+2. BE2-015 – socket authentication lifecycle và regression test.
+3. BE2-019 – post events, cache và Like/Comment, kèm test.
+4. Reconnect – session, REST resync, Chat/Notification và test liên quan.
+5. A0 – sửa cú pháp Media API và mẫu cấu hình đã nghiệm thu.
+6. A1 – phân quyền dữ liệu, chống giả mạo SystemBot và test.
+7. A2 – transaction, race handling, cleanup, event ordering và test.
+8. C2 – tài liệu và công cụ test đã được review.
+
+Một số file chứa thay đổi của nhiều giai đoạn (posts.service.ts, events.gateway.ts, conversations.service.ts và các test liên quan). Review theo hunk hoặc gộp commit có phụ thuộc để mỗi commit giữ được tính nhất quán. Không stage toàn bộ workspace một lượt.
+
+### Nội dung Pull Request đề xuất
+
+**Tiêu đề:** Stabilize BE2 backend, realtime synchronization and data integrity
+
+**Tóm tắt:** Khắc phục sự cố FFmpeg làm backend dừng, lifecycle Socket.IO và đồng bộ bài viết/Chat/Notification sau reconnect. Bổ sung kiểm tra phân quyền A1 và tính nhất quán khi ghi dữ liệu A2. Giữ schema, dependencies và chế độ client hiện tại.
+
+**Bằng chứng:** Backend build PASS, 38 suites / 414 PASS / 2 skipped, FE regression 9 files / 68 PASS. Các đợt kiểm thử thực tế trước A1/A2 gồm BE2-015 12/12, BE2-019 18/18 và reconnect 12/12. Media API độc lập 35/35 với fixture/mock. Chưa chạy global E2E sau A1/A2, transaction/concurrency trên PostgreSQL thật hoặc FCM end-to-end.
+
+**BE Lead review:** hợp đồng API legacy, phân quyền còn thiếu, transaction/retry, idempotency, media cleanup và tính nhất quán search/realtime.
+
+**FE review:** contract post events, session isolation, pagination/draft, Chat/Notification unread và reconnect trên nhiều tab.
+
+**Điều kiện trước merge:** review toàn bộ source/test mới kể cả untracked, kiểm tra credential, xác nhận chính sách outstanding, lập lịch E2E và kiểm thử DB cô lập. Không tuyên bố production-ready. A0.8 tạm hoãn do thiếu quyền model assets. Không mở rộng sang A3, B2 hoặc C1 trong C2.
+
+
 ## 1. Thông tin thành viên
 
 - **Họ và tên:** Đào Trọng Công

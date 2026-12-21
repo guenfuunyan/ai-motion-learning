@@ -10,7 +10,7 @@ const ROLES = [
     { value: 'GV', label: 'Giảng viên', hint: 'Đăng bài mẫu và duyệt học viên' },
 ] as const;
 
-export function SignupForm({ onDone }: { onDone: (result: { phone: string; role: Role; code: string }) => void }) {
+export function SignupForm({ onDone }: { onDone: (result: { phone: string; role: Role; code?: string }) => void }) {
     const [phone, setPhone] = useState('');
     const [password, setPassword] = useState('');
     const [confirm, setConfirm] = useState('');

@@ -1,28 +1,92 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma, Post, User } from '@prisma/client';
 import { ResponseCode } from '../enums/response-code.enum';
 import { IPostQuery, IPostCommand, PostResponse } from './posts.interfaces.ts';
 import { ApiException } from '../common/exceptions/api.exception.ts';
 import { ConfigService } from '@nestjs/config';
+import { isAdminPhone } from '../common/guards/admin.guard.ts';
 
 import { MediaService } from './media.service';
-import { EventsGateway } from '../events/events.gateway.ts';
+import { EventsGateway, type PostUpdateType } from '../events/events.gateway.ts';
 import { SearchService } from '../search/search.service.ts';
 import 'multer';
 import { GRADING_STATUS, resolveGradingMode } from '../grading/grading-mode.ts';
+import { notifyGradingResult } from '../grading/grading-notification.ts';
+import { randomUUID } from 'node:crypto';
+import { assertPostWordLimit, courseHashtag, exerciseHashtag, withLeadingTags } from './post-text.ts';
 
 // Fixed UUID of the system bot user seeded via migration.
 // This account is the author of all auto-generated score comments.
-const SYSTEM_BOT_USER_ID = '00000000-0000-0000-0000-000000000001';
+import { SYSTEM_BOT_USER_ID } from '../common/constants/system-bot.ts';
+
+function betweenAccounts(first: string, second: string): Prisma.BlockWhereInput {
+    return { OR: [{ blockerId: first, blockedId: second }, { blockerId: second, blockedId: first }] };
+}
+
+function visibleTextComments(viewerId?: string): Prisma.CommentWhereInput {
+    return {
+        authorId: { not: SYSTEM_BOT_USER_ID },
+        ...(viewerId && { author: {
+            blocks: { none: { blockedId: viewerId } },
+            blockedBy: { none: { blockerId: viewerId } },
+        } }),
+    };
+}
+
+const MAX_COMMENT_LENGTH = 500;
+
+// Sửa/xóa bài: chủ bài, hoặc GV của khóa với bài của HV nộp vào khóa đó (HV luôn có courseId = id GV).
+function canManagePost(
+    post: { ownerId: string; courseId: string | null; isLocked: boolean },
+    user?: { id: string; role: string },
+): boolean {
+    return (
+        !!user &&
+        !post.isLocked &&
+        (post.ownerId === user.id || (user.role === 'GV' && post.courseId === user.id))
+    );
+}
 
 interface PostWithThumbs {
     leftVideoThumb?: string | null;
     rightVideoThumb?: string | null;
 }
 
+/** Video thuộc góc nào, để client biết bài mẫu có những góc nào (mảng `video` chỉ có url). */
+function videoSide(
+    post: { leftVideo: string | null; rightVideo: string | null },
+    url: string,
+): 'left' | 'right' | undefined {
+    return url === post.leftVideo ? 'left' : url === post.rightVideo ? 'right' : undefined;
+}
+
+/**
+ * Bài nộp phải có đúng các góc của bài mẫu: mẫu có hai video thì nộp đủ hai,
+ * mẫu chỉ có một góc thì chỉ nộp góc đó và để trống góc kia.
+ */
+function assertSubmissionMatchesExercise(
+    exercise: { leftVideo: string | null; rightVideo: string | null },
+    hasLeft: boolean,
+    hasRight: boolean,
+): void {
+    const needLeft = Boolean(exercise.leftVideo);
+    const needRight = Boolean(exercise.rightVideo);
+    if ((!needLeft && !needRight) || (needLeft === hasLeft && needRight === hasRight)) {
+        return;
+    }
+    const required =
+        needLeft && needRight
+            ? 'Bài mẫu có hai video (góc trái và góc phải), bạn phải nộp đủ cả hai video.'
+            : needLeft
+              ? 'Bài mẫu chỉ có video góc trái, bạn chỉ nộp video góc trái và để trống góc phải.'
+              : 'Bài mẫu chỉ có video góc phải, bạn chỉ nộp video góc phải và để trống góc trái.';
+    throw new ApiException(ResponseCode.INVALID_PARAMETER_VALUE, required);
+}
+
 @Injectable()
-export class PostsService implements IPostQuery, IPostCommand {
+export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
+    private readonly logger = new Logger(PostsService.name);
     constructor(
         private prisma: PrismaService,
         private mediaService: MediaService,
@@ -63,9 +127,15 @@ export class PostsService implements IPostQuery, IPostCommand {
             );
         }
 
+        assertPostWordLimit(described);
+
         const gradingMode = resolveGradingMode(
             this.configService?.get<string>('GRADING_MODE') ?? process.env.GRADING_MODE,
         );
+
+        // GV: bài mới chính là bài tập nên id sinh trước để gắn hashtag bài tập. HV: theo bài tập đang nộp.
+        const postId = randomUUID();
+        let leadingTags = [courseHashtag(user.id), exerciseHashtag(postId)];
 
         if (user.role === 'HV') {
             // If student is posting, exercise_id and course_id are mandatory (NN: X)
@@ -100,6 +170,18 @@ export class PostsService implements IPostQuery, IPostCommand {
                     'course_id must match the owner of the exercise post',
                 );
             }
+            if (exercisePost.isLocked || exercisePost.owner.status === 'LOCKED' ||
+                await this.prisma.block.findFirst({ where: betweenAccounts(user.id, exercisePost.ownerId) })) {
+                throw new ApiException(ResponseCode.NOT_ACCESS, 'Not access');
+            }
+            const enrollment = await this.prisma.enrollment.findUnique({
+                where: { studentId_teacherId: { studentId: user.id, teacherId: exercisePost.ownerId } },
+            });
+            if (!enrollment) {
+                throw new ApiException(ResponseCode.NOT_ACCESS, 'Student is not enrolled in this course');
+            }
+            assertSubmissionMatchesExercise(exercisePost, !!left_video, !!right_video);
+            leadingTags = [courseHashtag(exercisePost.ownerId), exerciseHashtag(exercise_id)];
         }
 
         // Upload videos to media server
@@ -140,16 +222,18 @@ export class PostsService implements IPostQuery, IPostCommand {
             media.push(rightVideoUrl);
         }
 
-        const extractedHashtags = described
-            ? (described.match(/#[\p{L}\p{N}_]+/gu) || []).map((t: string) => t.toLowerCase())
-            : [];
+        const content = withLeadingTags(described || '', leadingTags);
+        const extractedHashtags = (content.match(/#[\p{L}\p{N}_]+/gu) || []).map((t: string) =>
+            t.toLowerCase(),
+        );
         const uniqueHashtags = Array.from(new Set(extractedHashtags));
 
         // Create the post
         const post = await this.prisma.post.create({
             data: {
+                id: postId,
                 ownerId: user.id,
-                content: described || '',
+                content,
                 media,
                 hashtags: uniqueHashtags,
                 courseId: course_id || null,
@@ -237,7 +321,7 @@ export class PostsService implements IPostQuery, IPostCommand {
                 }
 
                 if (notificationsToCreate.length > 0) {
-                    Promise.all(
+                    await Promise.all(
                         notificationsToCreate.map(async (n) => {
                             try {
                                 const notification = await this.prisma.notification.create({
@@ -254,10 +338,10 @@ export class PostsService implements IPostQuery, IPostCommand {
                                     read: '0',
                                 });
                             } catch {
-                                // Ignore error for individual notification
+                                this.logger.warn(`Could not create or publish new-post notification for ${post.id}`);
                             }
                         }),
-                    ).catch(() => {});
+                    );
                 }
             } catch (error) {
                 console.error('Lỗi khi xử lý notification cho GV', error);
@@ -291,11 +375,6 @@ export class PostsService implements IPostQuery, IPostCommand {
             throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
         }
 
-        // 3. Check if user is a teacher (GV)
-        if (user.role !== 'GV') {
-            throw new ApiException(ResponseCode.NOT_ACCESS, 'Only teachers can edit posts');
-        }
-
         // 4. Get the post
         const post = await this.prisma.post.findUnique({
             where: { id: postId },
@@ -305,21 +384,38 @@ export class PostsService implements IPostQuery, IPostCommand {
             throw new ApiException(ResponseCode.POST_NOT_FOUND, 'Post not found');
         }
 
-        // 5. Check if the user owns this post
-        if (post.ownerId !== user.id) {
+        // 5. Chủ bài, hoặc GV của khóa với bài nộp của HV trong khóa mình (HV chỉ sửa bài của mình).
+        if (!canManagePost({ ...post, isLocked: false }, user)) {
             throw new ApiException(ResponseCode.NOT_ACCESS, 'You do not own this post');
         }
+        if (post.isLocked) {
+            throw new ApiException(ResponseCode.NOT_ACCESS, 'Not access');
+        }
 
-        // 6. Logic check: Chỉ được gọi nếu chưa có HV nào nộp bài
+        // 6. Đổi video của bài mẫu đã có HV nộp thì điểm cũ sai theo: chặn. Sửa mô tả thì vẫn được.
         // (A student submission is a Post with exerciseId pointing to this post)
-        const submissionCount = await this.prisma.post.count({
-            where: { exerciseId: postId },
-        });
-        if (submissionCount > 0) {
-            throw new ApiException(
-                ResponseCode.ACTION_DONE_PREVIOUSLY,
-                'Cannot edit post as students have already submitted',
-            );
+        if (video_indices || left_video || right_video) {
+            const submissionCount = await this.prisma.post.count({
+                where: { exerciseId: postId },
+            });
+            if (submissionCount > 0) {
+                throw new ApiException(
+                    ResponseCode.ACTION_DONE_PREVIOUSLY,
+                    'Cannot edit post as students have already submitted',
+                );
+            }
+        }
+
+        // Bài nộp chỉ được đổi video ở các góc mà bài mẫu có.
+        if (post.exerciseId && (left_video || right_video)) {
+            const exercise = await this.prisma.post.findUnique({ where: { id: post.exerciseId } });
+            if (exercise && (exercise.leftVideo || exercise.rightVideo)) {
+                assertSubmissionMatchesExercise(
+                    exercise,
+                    left_video ? true : !!exercise.leftVideo,
+                    right_video ? true : !!exercise.rightVideo,
+                );
+            }
         }
 
         // 7. Parse video_indices to determine which videos to delete
@@ -427,37 +523,105 @@ export class PostsService implements IPostQuery, IPostCommand {
             );
         }
 
+        assertPostWordLimit(described);
+        const newContent =
+            described !== undefined
+                ? withLeadingTags(described, [
+                      courseHashtag(post.courseId ?? post.ownerId),
+                      exerciseHashtag(post.exerciseId ?? post.id),
+                  ])
+                : post.content;
         let uniqueHashtags = post.hashtags || [];
         if (described !== undefined) {
-            const extractedHashtags = (described.match(/#[\p{L}\p{N}_]+/gu) || []).map(
+            const extractedHashtags = (newContent.match(/#[\p{L}\p{N}_]+/gu) || []).map(
                 (t: string) => t.toLowerCase(),
             );
             uniqueHashtags = Array.from(new Set(extractedHashtags));
         }
 
-        // 10. Update the post
-        const updatedPost = await this.prisma.post.update({
-            where: { id: postId },
-            data: {
-                content: described !== undefined ? described : post.content,
-                hashtags: uniqueHashtags,
-                media: newMedia,
-                leftVideo: finalLeftVideo,
-                rightVideo: finalRightVideo,
-                leftVideoThumb: leftVideoThumbUrl,
-                rightVideoThumb: rightVideoThumbUrl,
-            },
-        });
+        // Reject a stale edit instead of overwriting media or text committed by another request.
+        let updatedPost: Post;
+        try {
+            updatedPost = await this.prisma.post.update({
+                where: {
+                    id: postId,
+                    ownerId: post.ownerId,
+                    isLocked: false,
+                    content: post.content,
+                    hashtags: { equals: post.hashtags },
+                    media: { equals: post.media },
+                    leftVideo: post.leftVideo,
+                    rightVideo: post.rightVideo,
+                    leftVideoThumb: (post as PostWithThumbs).leftVideoThumb,
+                    rightVideoThumb: (post as PostWithThumbs).rightVideoThumb,
+                },
+                data: {
+                    content: newContent,
+                    hashtags: uniqueHashtags,
+                    media: newMedia,
+                    leftVideo: finalLeftVideo,
+                    rightVideo: finalRightVideo,
+                    leftVideoThumb: leftVideoThumbUrl,
+                    rightVideoThumb: rightVideoThumbUrl,
+                },
+            });
+        } catch (error) {
+            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+                throw new ApiException(ResponseCode.ACTION_DONE_PREVIOUSLY, 'Post changed while editing');
+            }
+            throw error;
+        }
+
+        await this.searchService.indexPost(updatedPost);
+
+        // Bài nộp đổi video thì điểm cũ không còn đúng: chấm lại.
+        const videosChanged = hasLeftVideoToAdd || hasRightVideoToAdd || videosToDelete.length > 0;
+        if (post.exerciseId && videosChanged) {
+            await this.restartGrading(post);
+        }
 
         return {
             id: updatedPost.id,
         };
     }
 
-    async deletePost(postId: string) {
-        await this.prisma.post.delete({
-            where: { id: postId },
-        });
+    async deletePost(
+        postId: string,
+        requester: Pick<User, 'id' | 'phonenumber'> & Partial<Pick<User, 'role'>>,
+    ) {
+        const notFound = () => new ApiException(ResponseCode.POST_NOT_FOUND, 'Post not found');
+        const isPrismaError = (error: unknown, code: string) =>
+            error instanceof Prisma.PrismaClientKnownRequestError && error.code === code;
+
+        let post: Post | null;
+        try {
+            post = await this.prisma.post.findUnique({ where: { id: postId } });
+        } catch (error) {
+            // P2023: id không phải UUID hợp lệ -> coi như không tồn tại thay vì lỗi DB.
+            throw isPrismaError(error, 'P2023') ? notFound() : error;
+        }
+        if (!post) {
+            throw notFound();
+        }
+
+        // Chủ bài, GV của khóa (bài nộp của HV trong khóa mình) hoặc admin (ADMIN_PHONES) được xóa.
+        const adminPhones =
+            this.configService?.get<string>('ADMIN_PHONES') ?? process.env.ADMIN_PHONES;
+        const isCourseTeacher = requester.role === 'GV' && post.courseId === requester.id;
+        if (
+            post.ownerId !== requester.id &&
+            !isCourseTeacher &&
+            !isAdminPhone(requester.phonenumber, adminPhones)
+        ) {
+            throw new ApiException(ResponseCode.NOT_ACCESS, 'Not access');
+        }
+
+        try {
+            await this.prisma.post.delete({ where: { id: postId } });
+        } catch (error) {
+            // P2025: bài vừa bị request khác xóa giữa lúc kiểm tra và xóa.
+            throw isPrismaError(error, 'P2025') ? notFound() : error;
+        }
         await this.searchService.removePost(postId);
         return { message: 'Post deleted successfully' };
     }
@@ -524,18 +688,16 @@ export class PostsService implements IPostQuery, IPostCommand {
             throw new ApiException(ResponseCode.POST_NOT_FOUND, 'Post not found');
         }
 
-        // Check if the post owner has blocked the viewer
         const isBlockedRelation = await this.prisma.block.findFirst({
-            where: {
-                blockerId: post.ownerId,
-                blockedId: viewer.id,
-            },
+            where: betweenAccounts(post.ownerId, viewer.id),
         });
 
         const is_blocked = isBlockedRelation ? '1' : '0';
 
         // Calculate counts
-        const commentCount = await this.prisma.comment.count({ where: { postId: post.id } });
+        const commentCount = await this.prisma.comment.count({
+            where: { postId: post.id, ...visibleTextComments(viewer.id) },
+        });
         const likeCount = post.likeIds?.length || 0;
         const isLiked = (post.likeIds || []).includes(viewer.id);
 
@@ -589,6 +751,7 @@ export class PostsService implements IPostQuery, IPostCommand {
                 return {
                     url: this.mediaService.getProxiedUrl(url),
                     thumb: thumbUrl || `thumbnail_${index}.jpg`,
+                    side: videoSide(post, url),
                 };
             });
             responseData.author = author;
@@ -599,10 +762,19 @@ export class PostsService implements IPostQuery, IPostCommand {
                 responseData.exercise_id = post.exerciseId || '';
             }
 
+            responseData.can_edit = canManagePost(post, requester) ? '1' : '0';
             responseData.edited_times = '0';
 
             if (lecturer) {
                 responseData.lecturer = lecturer;
+            }
+
+            // Bài nộp: cho giao diện biết đang chấm, đã chấm hay lỗi (kèm lý do)
+            if (post.exerciseId) {
+                responseData.grading_status = post.gradingStatus;
+                if (post.gradingError) {
+                    responseData.grading_error = post.gradingError;
+                }
             }
 
             // Time series poses logic (if student viewing a teacher's post)
@@ -654,15 +826,15 @@ export class PostsService implements IPostQuery, IPostCommand {
         count?: string,
         user_id?: string,
     ) {
-        let requester: User | null = null;
-        if (token) {
-            requester = await this.prisma.user.findFirst({ where: { token } });
-            if (!requester) {
-                throw new ApiException(ResponseCode.TOKEN_INVALID, 'Token is invalid');
-            }
-            if (requester.status === 'LOCKED') {
-                throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
-            }
+        if (!token) {
+            throw new ApiException(ResponseCode.TOKEN_INVALID, 'Token is invalid');
+        }
+        const requester = await this.prisma.user.findFirst({ where: { token } });
+        if (!requester) {
+            throw new ApiException(ResponseCode.TOKEN_INVALID, 'Token is invalid');
+        }
+        if (requester.status === 'LOCKED') {
+            throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
         }
 
         const nIndex = index ? parseInt(index, 10) : 0;
@@ -725,13 +897,16 @@ export class PostsService implements IPostQuery, IPostCommand {
                 where: { studentId: viewerId },
                 select: { teacherId: true },
             });
-            teacherIds = enrollments.map((e) => e.teacherId);
+            // Giảng viên bị chặn không được ưu tiên: teacherWhere ghi đè ownerId nên phải loại ở đây.
+            teacherIds = enrollments.map((e) => e.teacherId).filter((id) => !blockedIds.includes(id));
         }
 
         const skipTotal = nIndex * nCount;
         const takeTotal = nCount;
 
-        const postInclude = { owner: true, _count: { select: { comments: true } } } as const;
+        const postInclude = { owner: true, _count: { select: {
+            comments: { where: visibleTextComments(requester?.id) },
+        } } } as const;
         type PostWithCount = Post & { owner: User; _count: { comments: number } };
 
         let finalPosts: PostWithCount[] = [];
@@ -821,7 +996,7 @@ export class PostsService implements IPostQuery, IPostCommand {
                     const content = post.content || '';
                     const media = post.media || [];
 
-                    const isLiked = viewerId ? (post.likeIds || []).includes(viewerId) : false;
+                    const isLiked = requester ? (post.likeIds || []).includes(requester.id) : false;
 
                     let isBlocked = false;
                     if (viewerId) {
@@ -836,7 +1011,7 @@ export class PostsService implements IPostQuery, IPostCommand {
                         isBlocked = !!blockRelationship;
                     }
 
-                    const canEdit = viewerId ? post.ownerId === viewerId && !post.isLocked : false;
+                    const canEdit = canManagePost(post, requester);
                     const canComment = !post.isLocked;
 
                     return {
@@ -857,6 +1032,7 @@ export class PostsService implements IPostQuery, IPostCommand {
                             return {
                                 url: this.mediaService.getProxiedUrl(url),
                                 thumb: thumbUrl || `thumbnail_${idx}.jpg`,
+                                side: videoSide(post, url),
                             };
                         }),
                         created: (post.createdAt.getTime() / 1000).toString(),
@@ -943,17 +1119,28 @@ export class PostsService implements IPostQuery, IPostCommand {
         // Ứng dụng phải tạo ra xâu chuẩn từ keyword
         const standardizedKeyword = keyword.trim().replace(/\s+/g, ' ').toLowerCase();
 
-        // Save to SearchHistory (unless it's a hashtag)
-        if (standardizedKeyword && !standardizedKeyword.startsWith('#')) {
+        // Lưu lịch sử mỗi lượt tìm một lần (cả #hashtag): bỏ qua trang "tải thêm" và request lặp trong 10 giây (BUG-13)
+        if (standardizedKeyword && (!index || parseInt(index, 10) === 0)) {
             try {
-                await this.prisma.searchHistory.create({
-                    data: {
+                const recent = await this.prisma.searchHistory.findFirst({
+                    where: {
                         userId: requester.id,
                         keyword: standardizedKeyword,
-                        durationMin: duration_min,
-                        durationMax: duration_max,
+                        durationMin: duration_min ?? null,
+                        durationMax: duration_max ?? null,
+                        createdAt: { gte: new Date(Date.now() - 10_000) },
                     },
                 });
+                if (!recent) {
+                    await this.prisma.searchHistory.create({
+                        data: {
+                            userId: requester.id,
+                            keyword: standardizedKeyword,
+                            durationMin: duration_min,
+                            durationMax: duration_max,
+                        },
+                    });
+                }
             } catch (err) {
                 console.error('Failed to save search history:', err);
             }
@@ -1022,7 +1209,7 @@ export class PostsService implements IPostQuery, IPostCommand {
 
         const posts = await this.prisma.post.findMany({
             where,
-            include: { owner: true, _count: { select: { comments: true } } },
+            include: { owner: true, _count: { select: { comments: { where: visibleTextComments(requester.id) } } } },
             orderBy: { createdAt: 'desc' },
             skip,
             take: nCount,
@@ -1070,7 +1257,7 @@ export class PostsService implements IPostQuery, IPostCommand {
                     });
                     const isBlocked = !!blockRelationship;
 
-                    const canEdit = post.ownerId === requester.id && !post.isLocked;
+                    const canEdit = canManagePost(post, requester);
                     const canComment = !post.isLocked;
 
                     return {
@@ -1091,6 +1278,7 @@ export class PostsService implements IPostQuery, IPostCommand {
                             return {
                                 url: this.mediaService.getProxiedUrl(url),
                                 thumb: thumbUrl || `thumbnail_${idx}.jpg`,
+                                side: videoSide(post, url),
                             };
                         }),
                         created: post.createdAt.toISOString(),
@@ -1171,13 +1359,9 @@ export class PostsService implements IPostQuery, IPostCommand {
         }
 
         const isBlocked = await this.prisma.block.findFirst({
-            where: {
-                OR: [
-                    { blockerId: post.ownerId, blockedId: viewer.id },
-                    { blockerId: viewer.id, blockedId: post.ownerId },
-                ],
-            },
+            where: betweenAccounts(post.ownerId, viewer.id),
         });
+        if (isBlocked) return { data: [], is_blocked: '1' };
 
         const allBlocks = await this.prisma.block.findMany({
             where: {
@@ -1200,7 +1384,7 @@ export class PostsService implements IPostQuery, IPostCommand {
                     select: { id: true, username: true, avatar: true },
                 },
             },
-            orderBy: { createdAt: 'desc' },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             skip,
             take: count,
         });
@@ -1224,7 +1408,7 @@ export class PostsService implements IPostQuery, IPostCommand {
 
         return {
             data,
-            is_blocked: isBlocked ? '1' : '0',
+            is_blocked: '0',
         };
     }
 
@@ -1238,7 +1422,7 @@ export class PostsService implements IPostQuery, IPostCommand {
         detail_mistakes?: string,
     ) {
         const user = await this.prisma.user.findFirst({ where: { token } });
-        if (!user) {
+        if (!user || user.id === SYSTEM_BOT_USER_ID) {
             throw new ApiException(ResponseCode.TOKEN_INVALID, 'Token is invalid');
         }
 
@@ -1266,112 +1450,102 @@ export class PostsService implements IPostQuery, IPostCommand {
             throw new ApiException(ResponseCode.INVALID_PARAMETER_VALUE, 'Invalid parameter value');
         }
 
+        // Giống giao diện: đếm theo ký tự hiển thị (emoji tính 1).
+        if (hasComment && Array.from(comment.trim()).length > MAX_COMMENT_LENGTH) {
+            throw new ApiException(
+                ResponseCode.INVALID_PARAMETER_VALUE,
+                `Bình luận tối đa ${MAX_COMMENT_LENGTH} ký tự`,
+            );
+        }
+
+        if (hasScore) {
+            // Điểm đăng dưới tên "Hệ thống" nên chỉ GV được gửi, và phải là số 0..100.
+            if (user.role !== 'GV') {
+                throw new ApiException(ResponseCode.NOT_ACCESS, 'Only teachers can post scores');
+            }
+            const scoreText = (score ?? '').trim();
+            if (!/^\d{1,3}(\.\d+)?$/.test(scoreText) || Number(scoreText) > 100) {
+                throw new ApiException(ResponseCode.INVALID_PARAMETER_VALUE, 'Score must be a number from 0 to 100');
+            }
+        }
+
+        if (hasComment && (!Number.isSafeInteger(index) || !Number.isSafeInteger(count) ||
+            index < 0 || count <= 0 || !Number.isSafeInteger(index * count))) {
+            throw new ApiException(ResponseCode.INVALID_PARAMETER_VALUE, 'Invalid parameter value');
+        }
+
         const isBlocked = await this.prisma.block.findFirst({
-            where: {
-                OR: [
-                    { blockerId: post.ownerId, blockedId: user.id },
-                    { blockerId: user.id, blockedId: post.ownerId },
-                ],
-            },
+            where: betweenAccounts(post.ownerId, user.id),
         });
+
+        if (hasComment && isBlocked) {
+            throw new ApiException(ResponseCode.NOT_ACCESS, 'Cannot comment on this post');
+        }
 
         // Score comments are attributed to the system bot, not the requester,
         // so they appear as posted by "Hệ thống" instead of the post author.
         const commentAuthorId = hasScore ? SYSTEM_BOT_USER_ID : user.id;
 
-        await this.prisma.comment.create({
-            data: {
-                postId,
-                authorId: commentAuthorId,
-                ...(hasComment
-                    ? { content: comment }
-                    : { score, detailMistakes: detail_mistakes ?? null }),
-            },
-        });
-
-        if (post.ownerId !== user.id && this.prisma.pushSetting && this.prisma.notification) {
-            let ownerPushSetting = await this.prisma.pushSetting.findUnique({
-                where: { userId: post.ownerId },
-            });
-            if (!ownerPushSetting) {
-                ownerPushSetting = await this.prisma.pushSetting.create({
-                    data: { userId: post.ownerId },
-                });
-            }
-
-            if (
-                ownerPushSetting &&
-                ownerPushSetting.notificationOn === 1 &&
-                ownerPushSetting.likeComment === 1
-            ) {
-                const notif = await this.prisma.notification.create({
-                    data: {
-                        userId: post.ownerId,
-                        actorId: user.id,
-                        type: 'comment',
-                        objectId: post.id,
-                        title: `${user.username || 'Người dùng'} đã bình luận về bài viết của bạn`,
-                        avatar: user.avatar || 'default_avatar.jpg',
-                        groupType: 2,
-                        isRead: false,
-                    },
-                });
-
-                if (this.eventsGateway) {
-                    this.eventsGateway.sendPushNotification(post.ownerId, {
-                        type: notif.type ?? 'home',
-                        object_id: notif.objectId ?? '0',
-                        title: notif.title,
-                        notificationId: notif.id,
-                        created: notif.createdAt.toISOString(),
-                        avatar: notif.avatar ?? 'app_icon',
-                        group: notif.groupType === 0 ? '0' : '1',
-                        read: '0',
-                    });
-                }
-            }
-        }
-
-        const allBlocks = await this.prisma.block.findMany({
-            where: {
-                OR: [{ blockerId: user.id }, { blockedId: user.id }],
-            },
-        });
-        const blockedUserIds = allBlocks
-            .flatMap((b) => [b.blockerId, b.blockedId])
-            .filter((id) => id !== user.id);
-
-        const skip = index * count;
-        const comments = await this.prisma.comment.findMany({
-            where: {
-                postId,
-                ...(blockedUserIds.length > 0 ? { authorId: { notIn: blockedUserIds } } : {}),
-            },
-            include: {
-                author: {
-                    select: { id: true, username: true, avatar: true },
+        const writeAndReadComments = async (db: Prisma.TransactionClient) => {
+            await db.comment.create({
+                data: {
+                    postId,
+                    authorId: commentAuthorId,
+                    ...(hasComment
+                        ? { content: comment }
+                        : { score, detailMistakes: detail_mistakes ?? null }),
                 },
-            },
-            orderBy: { createdAt: 'desc' },
-            skip,
-            take: count,
-        });
+            });
 
-        const data = comments.map((c) => ({
-            id: c.id,
-            comment: c.content ?? '',
-            created: c.createdAt.toISOString(),
-            poster: {
-                id: c.author.id,
-                name: c.author.username ?? '',
-                avatar: c.author.avatar ?? '',
-            },
-        }));
+            if (!hasComment) await this.notifyPostInteraction(post, user, 'comment');
 
-        return {
-            data,
-            is_blocked: isBlocked ? '1' : '0',
+            const allBlocks = await db.block.findMany({
+                where: {
+                    OR: [{ blockerId: user.id }, { blockedId: user.id }],
+                },
+            });
+            const blockedUserIds = allBlocks
+                .flatMap((b) => [b.blockerId, b.blockedId])
+                .filter((id) => id !== user.id);
+
+            const skip = index * count;
+            const comments = await db.comment.findMany({
+                where: {
+                    postId,
+                    ...(blockedUserIds.length > 0 ? { authorId: { notIn: blockedUserIds } } : {}),
+                },
+                include: {
+                    author: {
+                        select: { id: true, username: true, avatar: true },
+                    },
+                },
+                orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+                skip,
+                take: count,
+            });
+
+            const data = comments.map((c) => ({
+                id: c.id,
+                comment: c.content ?? '',
+                created: c.createdAt.toISOString(),
+                poster: {
+                    id: c.author.id,
+                    name: c.author.username ?? '',
+                    avatar: c.author.avatar ?? '',
+                },
+            }));
+
+            return {
+                data,
+                is_blocked: isBlocked ? '1' : '0',
+            };
         };
+        // The legacy score path retains its behavior. Ordinary comments commit with the response read.
+        if (!hasComment) return writeAndReadComments(this.prisma);
+        const result = await this.prisma.$transaction(writeAndReadComments);
+        await this.publishPostUpdate(postId, 'comment', user.id);
+        await this.notifyPostInteraction(post, user, 'comment');
+        return result;
     }
 
     async likePost(token: string, postId: string) {
@@ -1384,73 +1558,10 @@ export class PostsService implements IPostQuery, IPostCommand {
             throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
         }
 
-        const post = await this.prisma.post.findUnique({ where: { id: postId } });
-        if (!post) {
-            throw new ApiException(ResponseCode.POST_NOT_FOUND, 'Post not found');
-        }
+        const { post, updated, alreadyLiked } = await this.togglePostLike(postId, user.id);
+        await this.publishPostUpdate(postId, 'like', user.id);
 
-        if (post.isLocked) {
-            throw new ApiException(ResponseCode.ACTION_DONE_PREVIOUSLY, 'Action done previously');
-        }
-
-        const alreadyLiked = post.likeIds.includes(user.id);
-
-        const updated = await this.prisma.post.update({
-            where: { id: postId },
-            data: {
-                likeIds: alreadyLiked
-                    ? { set: post.likeIds.filter((id) => id !== user.id) }
-                    : { push: user.id },
-            },
-        });
-
-        if (
-            !alreadyLiked &&
-            post.ownerId !== user.id &&
-            this.prisma.pushSetting &&
-            this.prisma.notification
-        ) {
-            let ownerPushSetting = await this.prisma.pushSetting.findUnique({
-                where: { userId: post.ownerId },
-            });
-            if (!ownerPushSetting) {
-                ownerPushSetting = await this.prisma.pushSetting.create({
-                    data: { userId: post.ownerId },
-                });
-            }
-
-            if (
-                ownerPushSetting &&
-                ownerPushSetting.notificationOn === 1 &&
-                ownerPushSetting.likeComment === 1
-            ) {
-                const notif = await this.prisma.notification.create({
-                    data: {
-                        userId: post.ownerId,
-                        actorId: user.id,
-                        type: 'like',
-                        objectId: post.id,
-                        title: `${user.username || 'Người dùng'} đã thích bài viết của bạn`,
-                        avatar: user.avatar || 'default_avatar.jpg',
-                        groupType: 1,
-                        isRead: false,
-                    },
-                });
-
-                if (this.eventsGateway) {
-                    this.eventsGateway.sendPushNotification(post.ownerId, {
-                        type: notif.type ?? 'home',
-                        object_id: notif.objectId ?? '0',
-                        title: notif.title,
-                        notificationId: notif.id,
-                        created: notif.createdAt.toISOString(),
-                        avatar: notif.avatar ?? 'app_icon',
-                        group: notif.groupType === 0 ? '0' : '1',
-                        read: '0',
-                    });
-                }
-            }
-        }
+        if (!alreadyLiked) await this.notifyPostInteraction(post, user, 'like');
 
         const rawCount = updated.likeIds.length;
         const safeCount = Math.max(0, rawCount);
@@ -1462,6 +1573,83 @@ export class PostsService implements IPostQuery, IPostCommand {
             like: correctedCount,
             is_liked: isLiked,
         };
+    }
+
+    private async togglePostLike(postId: string, userId: string) {
+        for (let attempt = 0; ; attempt++) {
+            const post = await this.prisma.post.findUnique({ where: { id: postId } });
+            if (!post) throw new ApiException(ResponseCode.POST_NOT_FOUND, 'Post not found');
+            if (post.isLocked) {
+                throw new ApiException(ResponseCode.ACTION_DONE_PREVIOUSLY, 'Action done previously');
+            }
+            if (post.ownerId !== userId && await this.prisma.block.findFirst({
+                where: betweenAccounts(post.ownerId, userId),
+            })) {
+                throw new ApiException(ResponseCode.NOT_ACCESS, 'Cannot like this post');
+            }
+
+            const likes = new Set(post.likeIds);
+            const alreadyLiked = likes.delete(userId);
+            if (!alreadyLiked) likes.add(userId);
+
+            try {
+                const updated = await this.prisma.post.update({
+                    where: { id: postId, isLocked: false, likeIds: { equals: post.likeIds } },
+                    data: { likeIds: { set: [...likes] } },
+                });
+                return { post, updated, alreadyLiked };
+            } catch (error) {
+                // A concurrent toggle can change the array between reading and writing it.
+                if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2025' || attempt >= 7) {
+                    throw error;
+                }
+            }
+        }
+    }
+
+    private async notifyPostInteraction(post: Post, user: User, type: PostUpdateType): Promise<void> {
+        if (post.ownerId === user.id || !this.prisma.pushSetting || !this.prisma.notification) return;
+        try {
+            const where = { userId: post.ownerId };
+            const setting = await this.prisma.pushSetting.findUnique({ where }) ??
+                await this.prisma.pushSetting.upsert({ where, create: where, update: {} });
+            if (!setting || setting.notificationOn !== 1 || setting.likeComment !== 1) return;
+
+            const action = type === 'like' ? 'thích' : 'bình luận về';
+            const notif = await this.prisma.notification.create({
+                data: {
+                    ...where,
+                    actorId: user.id,
+                    type,
+                    objectId: post.id,
+                    title: `${user.username || 'Người dùng'} đã ${action} bài viết của bạn`,
+                    avatar: user.avatar || 'default_avatar.jpg',
+                    groupType: type === 'like' ? 1 : 2,
+                    isRead: false,
+                },
+            });
+
+            this.eventsGateway?.sendPushNotification(post.ownerId, {
+                type: notif.type ?? 'home',
+                object_id: notif.objectId ?? '0',
+                title: notif.title,
+                notificationId: notif.id,
+                created: notif.createdAt.toISOString(),
+                avatar: notif.avatar ?? 'app_icon',
+                group: notif.groupType === 0 ? '0' : '1',
+                read: '0',
+            });
+        } catch {
+            this.logger.warn(`Could not send post notification (${type}) for ${post.id}`);
+        }
+    }
+
+    private async publishPostUpdate(postId: string, type: PostUpdateType, actorId: string): Promise<void> {
+        try {
+            await this.eventsGateway?.publishPostUpdate(postId, type, actorId);
+        } catch {
+            this.logger.warn(`Could not publish post update (${type}) for ${postId}`);
+        }
     }
 
     async reportPost(token: string, postId: string, subject: string, details: string) {
@@ -1490,9 +1678,14 @@ export class PostsService implements IPostQuery, IPostCommand {
             throw new ApiException(ResponseCode.ACTION_DONE_PREVIOUSLY, 'Action done previously');
         }
 
-        await this.prisma.report.create({
-            data: { postId, userId: user.id, subject, details },
-        });
+        try {
+            await this.prisma.report.create({ data: { postId, userId: user.id, subject, details } });
+        } catch (error) {
+            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+                throw new ApiException(ResponseCode.ACTION_DONE_PREVIOUSLY, 'Action done previously');
+            }
+            throw error;
+        }
 
         // Send notification to post owner about the report
         if (post.ownerId !== user.id) {
@@ -1746,7 +1939,7 @@ export class PostsService implements IPostQuery, IPostCommand {
         const apiKey =
             this.configService?.get<string>('MEDIA_API_KEY') ||
             process.env.MEDIA_API_KEY ||
-            'default_key';
+            '';
         const subject =
             this.configService?.get<string>('MEDIA_API_SUBJECT') ||
             process.env.MEDIA_API_SUBJECT ||
@@ -1793,18 +1986,88 @@ export class PostsService implements IPostQuery, IPostCommand {
                     gradedAt: new Date(),
                 },
             });
+            await notifyGradingResult(
+                this.prisma,
+                this.eventsGateway,
+                studentPost,
+                GRADING_STATUS.DONE,
+                (Math.round(averageScore * 100) / 100).toString(),
+            );
         } catch (error) {
             console.error('[PoseGrade] Failed to complete pose grading:', error);
-            await this.failGrading(
-                studentPostId,
-                'Hệ thống chấm điểm tạm thời không khả dụng. Vui lòng thử lại sau.',
-            );
+            await this.failGrading(studentPostId, this.describeGradingError(error));
+        }
+    }
+
+    /** Biến lỗi kỹ thuật thành một câu tiếng Việt cho người dùng, không lộ đường dẫn nội bộ. */
+    private describeGradingError(error: unknown): string {
+        const raw = error instanceof Error ? error.message : String(error);
+        const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : '';
+        const text = raw.split('\n')[0];
+        if (/fetch failed|ECONNREFUSED|ECONNRESET|ENOTFOUND/i.test(`${raw} ${cause}`)) {
+            return 'Không kết nối được máy chủ chấm điểm. Hãy kiểm tra media server đang chạy rồi chấm lại.';
+        }
+        if (/timed out|did not finish within|timeout/i.test(text)) {
+            return 'Chấm điểm quá thời gian chờ. Hãy chấm lại hoặc dùng video ngắn hơn.';
+        }
+        if (/Server restarted before/i.test(text)) {
+            return 'Máy chủ chấm điểm khởi động lại giữa chừng. Hãy chấm lại.';
+        }
+        const personMiss = /Could not detect a person clearly in the (\w+) video/i.exec(text);
+        if (personMiss) {
+            const whose = personMiss[1] === 'reference' ? 'mẫu' : 'của bạn';
+            return `Không nhận diện rõ người trong video ${whose}. Hãy quay đủ toàn thân, đủ sáng, rồi nộp lại.`;
+        }
+        if (
+            /Too few usable frames|no readable frames|Cannot open the video|iio\.improps|pyav|moov atom|Invalid data/i.test(
+                raw,
+            )
+        ) {
+            return 'Video không đọc được hoặc quá ít khung hình dùng được. Hãy quay lại video khác.';
+        }
+        if (/GVHMR runner failed/i.test(text)) {
+            return 'Máy chủ chấm điểm 3D gặp lỗi khi xử lý video. Hãy chấm lại; nếu vẫn lỗi hãy dùng video khác.';
+        }
+        // shortcut: lỗi lạ thì chỉ cắt đường dẫn và độ dài, không dịch; thêm mẫu ở trên khi gặp lỗi mới
+        const clean = text
+            .replace(/[A-Za-z]:\\[^\s'"]*/g, '[đường dẫn]')
+            .replace(/\/(?:home|mnt|usr|tmp|var)\/[^\s'"]*/g, '[đường dẫn]')
+            .slice(0, 160);
+        return `Chấm điểm thất bại: ${clean}`;
+    }
+
+    /**
+     * Backend khởi động lại thì vòng hỏi kết quả của các bài đang chấm đã mất.
+     * Bài nộp chuyển FAILED để giáo viên bấm "Chấm lại"; bài mẫu của GV không bao giờ có điểm nên về NONE.
+     */
+    async onModuleInit(): Promise<void> {
+        try {
+            const stuck = await this.prisma.post.findMany({
+                where: { gradingStatus: GRADING_STATUS.GRADING },
+                select: { id: true, exerciseId: true },
+            });
+            for (const post of stuck) {
+                if (post.exerciseId) {
+                    await this.failGrading(
+                        post.id,
+                        'Hệ thống khởi động lại khi đang chấm. Giáo viên hãy bấm "Chấm lại".',
+                    );
+                } else {
+                    await this.prisma.post.update({
+                        where: { id: post.id },
+                        data: { gradingStatus: GRADING_STATUS.NONE, gradingError: null },
+                    });
+                }
+            }
+        } catch (error) {
+            console.error('[PoseGrade] Could not recover posts stuck in GRADING:', error);
         }
     }
 
     private async failGrading(postId: string, message: string): Promise<void> {
+        let failedPost: Post | undefined;
         try {
-            await this.prisma.post.update({
+            failedPost = await this.prisma.post.update({
                 where: { id: postId },
                 data: { gradingStatus: GRADING_STATUS.FAILED, gradingError: message },
             });
@@ -1813,6 +2076,14 @@ export class PostsService implements IPostQuery, IPostCommand {
             });
         } catch (commentError) {
             console.error('[PoseGrade] Failed to record grading failure:', commentError);
+        }
+        if (failedPost) {
+            await notifyGradingResult(
+                this.prisma,
+                this.eventsGateway,
+                failedPost,
+                GRADING_STATUS.FAILED,
+            );
         }
     }
 
@@ -1827,6 +2098,26 @@ export class PostsService implements IPostQuery, IPostCommand {
             throw new ApiException(ResponseCode.POST_NOT_FOUND, 'Post not found');
         }
 
+        // Chỉ GV chủ bài mẫu được chấm lại bài nộp của khóa mình; bài thường không có gì để chấm.
+        if (user.role !== 'GV') {
+            throw new ApiException(ResponseCode.NOT_ACCESS, 'Permission denied');
+        }
+        const exercise = post.exerciseId
+            ? await this.prisma.post.findUnique({ where: { id: post.exerciseId } })
+            : null;
+        if (!exercise) {
+            throw new ApiException(ResponseCode.INVALID_PARAMETER_VALUE, 'Post is not an assignment submission');
+        }
+        if (exercise.ownerId !== user.id) {
+            throw new ApiException(ResponseCode.NOT_ACCESS, 'Permission denied');
+        }
+
+        await this.restartGrading(post);
+        return {};
+    }
+
+    private async restartGrading(post: Pick<Post, 'id' | 'ownerId' | 'exerciseId'>) {
+        const postId = post.id;
         // Delete all existing system bot comments on this post
         await this.prisma.comment.deleteMany({
             where: {
@@ -1864,14 +2155,15 @@ export class PostsService implements IPostQuery, IPostCommand {
                 exercise_id: post.exerciseId ?? '',
             });
         }
-
-        return {};
     }
 
     async getListReports(token: string, indexStr: string, countStr: string) {
         const adminUser = await this.prisma.user.findFirst({ where: { token } });
         if (!adminUser || adminUser.role !== 'GV') {
             throw new ApiException(ResponseCode.NOT_ACCESS, 'Permission denied');
+        }
+        if (adminUser.status === 'LOCKED') {
+            throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
         }
 
         const index = parseInt(indexStr, 10);

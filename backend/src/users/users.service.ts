@@ -6,6 +6,8 @@ import { IUserQuery, IUserCommand } from './users.interfaces.ts';
 import { ApiException } from '../common/exceptions/api.exception.ts';
 import { ResponseCode } from '../enums/response-code.enum.ts';
 import { SearchService } from '../search/search.service.ts';
+import { hashPassword } from '../common/password.ts';
+import { SYSTEM_BOT_USER_ID } from '../common/constants/system-bot.ts';
 
 @Injectable()
 export class UsersService implements IUserQuery, IUserCommand {
@@ -14,7 +16,7 @@ export class UsersService implements IUserQuery, IUserCommand {
         private readonly searchService: SearchService,
     ) {}
 
-    async create(createUserDto: CreateUserDto): Promise<User> {
+    async create(createUserDto: CreateUserDto, options?: { verified?: boolean }): Promise<User> {
         const existingUser = await this.prisma.user.findUnique({
             where: { phonenumber: createUserDto.phonenumber },
         });
@@ -26,7 +28,8 @@ export class UsersService implements IUserQuery, IUserCommand {
         const newUser = await this.prisma.user.create({
             data: {
                 phonenumber: createUserDto.phonenumber,
-                password: createUserDto.password,
+                password: hashPassword(createUserDto.password),
+                ...(options?.verified === undefined ? {} : { verified: options.verified }),
                 role: createUserDto.role,
                 username: createUserDto.username,
                 avatar: createUserDto.avatar,
@@ -41,6 +44,8 @@ export class UsersService implements IUserQuery, IUserCommand {
 
     async findAll(): Promise<User[]> {
         return this.prisma.user.findMany({
+            // Tài khoản hệ thống chấm điểm không phải người dùng: ẩn để Admin không khóa nhầm
+            where: { id: { not: SYSTEM_BOT_USER_ID } },
             select: {
                 id: true,
                 phonenumber: true,
@@ -53,8 +58,6 @@ export class UsersService implements IUserQuery, IUserCommand {
                 online: true,
                 createdAt: true,
                 updatedAt: true,
-                password: true,
-                token: true,
             },
         }) as unknown as Promise<User[]>;
     }
@@ -100,7 +103,10 @@ export class UsersService implements IUserQuery, IUserCommand {
             where: { id },
             data: {
                 phonenumber: updateUserDto.phonenumber,
-                password: updateUserDto.password,
+                password:
+                    updateUserDto.password === undefined
+                        ? undefined
+                        : hashPassword(updateUserDto.password),
                 role: updateUserDto.role,
                 username: updateUserDto.username,
                 avatar: updateUserDto.avatar,
@@ -121,6 +127,10 @@ export class UsersService implements IUserQuery, IUserCommand {
             where: { id },
         });
         await this.searchService.removeUser(id);
+    }
+
+    async markVerified(userId: string): Promise<void> {
+        await this.prisma.user.update({ where: { id: userId }, data: { verified: true } });
     }
 
     async updateToken(userId: string, token: string | null, online?: boolean): Promise<void> {

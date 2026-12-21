@@ -4,7 +4,7 @@ import type { PostSummary } from '../../shared/api/types';
 import { AppButton, ErrorBanner, Modal, Notice } from '../../shared/ui';
 import { submitExercise, uploadErrorMessage } from './api';
 import { UploadProgress } from './UploadProgress';
-import { VideoFields, useVideoSelection } from './VideoFields';
+import { VideoFields, useVideoSelection, videoSides } from './VideoFields';
 
 function SubmissionDialog({ exercise, teacherId, onClose }: { exercise: PostSummary; teacherId: string; onClose: () => void }) {
     const navigate = useNavigate();
@@ -12,13 +12,13 @@ function SubmissionDialog({ exercise, teacherId, onClose }: { exercise: PostSumm
     const [percent, setPercent] = useState<number | null>(null);
     const [submitted, setSubmitted] = useState(false);
     const [error, setError] = useState('');
-    const videos = useVideoSelection(() => setError(''));
+    const videos = useVideoSelection(() => setError(''), videoSides(exercise.videos));
     const close = () => { if (!busy) onClose(); };
 
     async function submit(event: FormEvent) {
         event.preventDefault();
         if (busy || submitted || videos.checking || videos.invalid) return;
-        if (!videos.left || !videos.right) return;
+        if (!videos.ready) return;
         setBusy(true);
         setPercent(null);
         setError('');
@@ -47,7 +47,7 @@ function SubmissionDialog({ exercise, teacherId, onClose }: { exercise: PostSumm
                     <ErrorBanner message={error} />
                     <div className="row end">
                         <AppButton variant="secondary" disabled={busy} onClick={onClose}>Hủy</AppButton>
-                        <AppButton type="submit" loading={busy} disabled={!videos.complete}>
+                        <AppButton type="submit" loading={busy} disabled={!videos.ready || videos.checking || videos.invalid}>
                             {busy ? 'Đang tải lên…' : 'Gửi bài nộp'}
                         </AppButton>
                     </div>

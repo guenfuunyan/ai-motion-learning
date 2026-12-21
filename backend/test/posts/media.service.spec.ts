@@ -51,10 +51,20 @@ describe('MediaService', () => {
         expect(service).toBeDefined();
     });
 
+    it.each(['uploadFile', 'uploadImage'] as const)('rejects a successful HTTP response without a media ID (%s)', async (method) => {
+        const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({}), { status: 200 }));
+        try {
+            await expect(service[method]({ buffer: Buffer.from('fixture'), originalname: 'fixture.mp4', mimetype: 'video/mp4' } as Express.Multer.File))
+                .rejects.toThrow('did not return a video ID');
+        } finally {
+            fetch.mockRestore();
+        }
+    });
+
     describe('getProxiedUrl', () => {
         it('should bypass Cloudinary URLs', () => {
             const cloudinaryUrl =
-                'https://res.cloudinary.com/***REMOVED***/video/upload/v12345/sample.mp4';
+                'https://res.cloudinary.com/fixture-cloud/video/upload/v12345/sample.mp4';
             expect(service.getProxiedUrl(cloudinaryUrl)).toBe(cloudinaryUrl);
         });
 
@@ -80,7 +90,7 @@ describe('MediaService', () => {
 
     describe.skip('uploadFile - Cloudinary', () => {
         it('should upload video to Cloudinary when configured', async () => {
-            const mockSecureUrl = 'https://res.cloudinary.com/***REMOVED***/video/upload/sample.mp4';
+            const mockSecureUrl = 'https://res.cloudinary.com/fixture-cloud/video/upload/sample.mp4';
             const mockUploadStream = jest.fn(
                 (options: any, callback: (error: any, result: any) => void) => {
                     setTimeout(() => {
@@ -112,7 +122,7 @@ describe('MediaService', () => {
         });
 
         it('should upload image to Cloudinary when configured', async () => {
-            const mockSecureUrl = 'https://res.cloudinary.com/***REMOVED***/image/upload/sample.jpg';
+            const mockSecureUrl = 'https://res.cloudinary.com/fixture-cloud/image/upload/sample.jpg';
             const mockUploadStream = jest.fn(
                 (options: any, callback: (error: any, result: any) => void) => {
                     setTimeout(() => {

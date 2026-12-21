@@ -8,6 +8,7 @@ export interface IConversationQuery {
         count: number,
         partnerId?: string,
         conversationId?: string,
+        latest?: boolean,
     ): Promise<any>;
 }
 

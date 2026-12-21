@@ -1,11 +1,21 @@
-export type RealtimeEvent =
+type Signal =
     | 'onmessage'
     | 'deletemessage'
     | 'push_notification'
+    | 'logged_in_elsewhere'
     | 'connected'
+    | 'reconnected'
     | 'disconnected';
 
-type RealtimeListener = () => void;
+export interface PostUpdate {
+    postId: string;
+    type: 'like' | 'comment';
+}
+
+export type RealtimeEvent = Signal | 'post_updated';
+export type RealtimeArgs = [event: Signal] | [event: 'post_updated', payload: PostUpdate];
+type Payload<E extends RealtimeEvent> = E extends 'post_updated' ? PostUpdate : undefined;
+type RealtimeListener = (payload?: PostUpdate) => void;
 
 const listeners = new Map<
     RealtimeEvent,
@@ -16,9 +26,9 @@ const listeners = new Map<
  * Đăng ký lắng nghe sự kiện Realtime.
  * Trả về hàm hủy đăng ký.
  */
-export function subscribeRealtimeEvent(
-    event: RealtimeEvent,
-    listener: RealtimeListener,
+export function subscribeRealtimeEvent<E extends RealtimeEvent>(
+    event: E,
+    handler: (payload: Payload<E>) => void,
 ): () => void {
     let eventListeners = listeners.get(event);
 
@@ -27,6 +37,7 @@ export function subscribeRealtimeEvent(
         listeners.set(event, eventListeners);
     }
 
+    const listener: RealtimeListener = (payload) => handler(payload as Payload<E>);
     eventListeners.add(listener);
 
     return () => {
@@ -41,16 +52,14 @@ export function subscribeRealtimeEvent(
 /**
  * Phát sự kiện để các component cập nhật dữ liệu.
  */
-export function emitRealtimeEvent(
-    event: RealtimeEvent,
-): void {
+export function emitRealtimeEvent(...[event, payload]: RealtimeArgs): void {
     const eventListeners = listeners.get(event);
 
     if (!eventListeners) return;
 
     for (const listener of [...eventListeners]) {
         try {
-            listener();
+            listener(payload);
         } catch (error) {
             console.error(
                 '[Realtime] Listener error:',

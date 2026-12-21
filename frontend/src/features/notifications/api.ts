@@ -63,6 +63,7 @@ function normalizeNotification(raw: unknown): NotificationItem {
     const user = asRecord(item.user ?? item.actor ?? item.sender);
     const kind = normalizeKind(item.type ?? item.kind ?? item.category);
     const actorName = String(user.username ?? user.name ?? item.actorName ?? '');
+    const actorAvatar = String(user.avatar ?? item.avatar ?? '');
     const message = String(item.message ?? item.title ?? item.content ?? item.body ?? '') || defaultMessage(kind, actorName);
 
     return {
@@ -76,18 +77,28 @@ function normalizeNotification(raw: unknown): NotificationItem {
         objectId: String(item.objectId ?? item.object_id ?? item.postId ?? item.post_id ?? ''),
         actorId: String(user.id ?? item.actorId ?? item.senderId ?? ''),
         actorName,
-        actorAvatar: String(user.avatar ?? item.avatar ?? ''),
+        // 'app_icon' là ảnh giữ chỗ của thông báo hệ thống (không có người gửi): để trống thì trang hiện biểu tượng loại thông báo
+        actorAvatar: actorAvatar === 'app_icon' ? '' : actorAvatar,
     };
 }
 
-export async function listNotifications(page: number, group = '0'): Promise<Page<NotificationItem>> {
+export interface NotificationPage extends Page<NotificationItem> {
+    badge?: number;
+}
+
+function readBadge(value: unknown): number | undefined {
+    const badge = value === undefined || value === null ? NaN : Number(value);
+    return Number.isSafeInteger(badge) && badge >= 0 ? badge : undefined;
+}
+
+export async function listNotifications(page: number, group = '0', count = PAGE_SIZE): Promise<NotificationPage> {
     // BE2-017: Không truyền userId khi lấy thông báo cá nhân.
     // Backend tự xác định người dùng thông qua token.
     const data = await orIfNoData(
         apiRequest<unknown>('get_notification', {
             body: {
-                index: String(page),
-                count: String(PAGE_SIZE),
+                index: String(page * count),
+                count: String(count),
                 group,
             },
         }),
@@ -104,15 +115,17 @@ export async function listNotifications(page: number, group = '0'): Promise<Page
             : [];
 
     const items = rawList.map(normalizeNotification).filter((n) => n.id);
-    return { items, hasMore: rawList.length >= PAGE_SIZE };
+    return { items, hasMore: rawList.length >= count, badge: readBadge(obj.badge) };
 }
 
-export async function markNotificationRead(notificationId: string): Promise<void> {
-    await apiRequest('set_read_notification', { body: { notificationId } });
+export async function markNotificationRead(notificationId: string): Promise<number | undefined> {
+    const result = await apiRequest<unknown>('set_read_notification', { body: { notificationId } });
+    return readBadge(asRecord(result).badge);
 }
 
 export function notificationLink(item: NotificationItem): string {
-    if ((item.type === 'like' || item.type === 'comment' || item.type === 'post') && item.objectId) {
+    const postTypes = ['like', 'comment', 'post', 'new_post', 'post_graded', 'post_grading_failed'];
+    if (postTypes.includes(item.type) && item.objectId) {
         return `/posts/${encodeURIComponent(item.objectId)}`;
     }
     if (item.type === 'message' && item.actorId) {

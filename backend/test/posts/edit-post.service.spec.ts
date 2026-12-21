@@ -4,19 +4,20 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { PostsService } from '../../src/posts/posts.service.ts';
 import { PrismaService } from '../../src/prisma/prisma.service.ts';
 import { ResponseCode } from '../../src/enums/response-code.enum.ts';
-import { User, Post } from '@prisma/client';
+import { User, Post, Prisma } from '@prisma/client';
 import { ApiException } from '../../src/common/exceptions/api.exception.ts';
 import { MediaService } from '../../src/posts/media.service';
 
 describe('PostsService - editPost', () => {
     let service: PostsService;
     let prisma: PrismaService;
+    let searchService: SearchService;
 
     beforeEach(async () => {
         const module: TestingModule = await Test.createTestingModule({
             providers: [
                 PostsService,
-                { provide: EventsGateway, useValue: { emitNotification: jest.fn() } },
+                { provide: EventsGateway, useValue: { emitNotification: jest.fn(), sendToUser: jest.fn() } },
                 {
                     provide: SearchService,
                     useValue: {
@@ -37,6 +38,7 @@ describe('PostsService - editPost', () => {
                             count: jest.fn(),
                             update: jest.fn(),
                         },
+                        comment: { deleteMany: jest.fn() },
                     },
                 },
                 {
@@ -57,6 +59,7 @@ describe('PostsService - editPost', () => {
 
         service = module.get<PostsService>(PostsService);
         prisma = module.get<PrismaService>(PrismaService);
+        searchService = module.get<SearchService>(SearchService);
     });
 
     const mockToken = 'valid_token';
@@ -89,6 +92,150 @@ describe('PostsService - editPost', () => {
 
         const result = await service.editPost(mockToken, mockPostId, 'New content');
         expect(result.id).toBe(mockPostId);
+        expect(searchService.indexPost).toHaveBeenCalledWith({ id: mockPostId });
+    });
+
+    it('sửa mô tả vẫn giữ hashtag khóa học và bài tập ở đầu bài, và cập nhật hashtags', async () => {
+        jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(mockUser as User);
+        jest.spyOn(prisma.post, 'findUnique').mockResolvedValue(mockPost as Post);
+        jest.spyOn(prisma.post, 'count').mockResolvedValue(0);
+        const updateSpy = jest.spyOn(prisma.post, 'update').mockResolvedValue({ id: mockPostId } as Post);
+
+        await service.editPost(mockToken, mockPostId, 'Nội dung mới #moi');
+
+        expect(updateSpy).toHaveBeenCalledWith(expect.objectContaining({
+            data: expect.objectContaining({
+                content: '#khoahoc_gv1 #baitap_post1 Nội dung mới #moi',
+                hashtags: ['#khoahoc_gv1', '#baitap_post1', '#moi'],
+            }),
+        }));
+    });
+
+    it('sửa mô tả quá 500 từ → INVALID_PARAMETER_VALUE, không ghi', async () => {
+        jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(mockUser as User);
+        jest.spyOn(prisma.post, 'findUnique').mockResolvedValue(mockPost as Post);
+        jest.spyOn(prisma.post, 'count').mockResolvedValue(0);
+
+        await expect(service.editPost(mockToken, mockPostId, Array(501).fill('từ').join(' ')))
+            .rejects.toMatchObject({ code: ResponseCode.INVALID_PARAMETER_VALUE });
+        expect(prisma.post.update).not.toHaveBeenCalled();
+    });
+
+    describe('phân quyền sửa bài (slide 29)', () => {
+        const hv = { ...mockUser, id: 'hv1', role: 'HV' } as User;
+        const submission = { ...mockPost, id: 'sub1', ownerId: 'hv1', courseId: 'gv1', exerciseId: 'ex1' } as Post;
+
+        beforeEach(() => {
+            jest.spyOn(prisma.post, 'count').mockResolvedValue(0);
+            jest.spyOn(prisma.post, 'update').mockResolvedValue({ id: 'sub1' } as Post);
+        });
+
+        it('HV sửa được bài nộp của chính mình, hashtag khóa/bài tập được giữ', async () => {
+            jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(hv);
+            jest.spyOn(prisma.post, 'findUnique').mockResolvedValue(submission);
+
+            await service.editPost(mockToken, 'sub1', 'làm lại');
+
+            expect(prisma.post.update).toHaveBeenCalledWith(expect.objectContaining({
+                data: expect.objectContaining({ content: '#khoahoc_gv1 #baitap_ex1 làm lại' }),
+            }));
+        });
+
+        it('GV sửa được bài nộp của HV trong khóa mình', async () => {
+            jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(mockUser as User);
+            jest.spyOn(prisma.post, 'findUnique').mockResolvedValue(submission);
+
+            await expect(service.editPost(mockToken, 'sub1', 'GV chỉnh lời')).resolves.toEqual({ id: 'sub1' });
+            // điều kiện chống sửa chồng phải khớp chủ bài (HV), không phải người đang sửa (GV)
+            expect(prisma.post.update).toHaveBeenCalledWith(expect.objectContaining({
+                where: expect.objectContaining({ id: 'sub1', ownerId: 'hv1' }),
+            }));
+        });
+
+        it('GV khác khóa không sửa được bài nộp của HV', async () => {
+            jest.spyOn(prisma.user, 'findFirst').mockResolvedValue({ ...mockUser, id: 'gv2' } as User);
+            jest.spyOn(prisma.post, 'findUnique').mockResolvedValue(submission);
+
+            await expect(service.editPost(mockToken, 'sub1', 'x')).rejects.toMatchObject({ code: ResponseCode.NOT_ACCESS });
+            expect(prisma.post.update).not.toHaveBeenCalled();
+        });
+
+        it('HV khác không sửa được bài nộp của bạn mình', async () => {
+            jest.spyOn(prisma.user, 'findFirst').mockResolvedValue({ ...hv, id: 'hv2' } as User);
+            jest.spyOn(prisma.post, 'findUnique').mockResolvedValue(submission);
+
+            await expect(service.editPost(mockToken, 'sub1', 'x')).rejects.toMatchObject({ code: ResponseCode.NOT_ACCESS });
+        });
+
+        it('bài mẫu đã có HV nộp: vẫn sửa được mô tả', async () => {
+            jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(mockUser as User);
+            jest.spyOn(prisma.post, 'findUnique').mockResolvedValue(mockPost as Post);
+            jest.spyOn(prisma.post, 'count').mockResolvedValue(3);
+            jest.spyOn(prisma.post, 'update').mockResolvedValue({ id: mockPostId } as Post);
+
+            await expect(service.editPost(mockToken, mockPostId, 'mô tả mới')).resolves.toEqual({ id: mockPostId });
+        });
+
+        it('HV đổi video bài nộp → xóa comment điểm cũ và đưa về hàng chờ chấm lại', async () => {
+            jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(hv);
+            jest.spyOn(prisma.post, 'findUnique').mockResolvedValue({ ...submission, leftVideo: 'old.mp4', media: ['old.mp4'] } as Post);
+
+            await service.editPost(mockToken, 'sub1', undefined, undefined, mockFile);
+
+            expect(prisma.comment.deleteMany).toHaveBeenCalledWith({ where: { postId: 'sub1', authorId: expect.any(String) } });
+            expect(prisma.post.update).toHaveBeenLastCalledWith(expect.objectContaining({
+                where: { id: 'sub1' },
+                data: expect.objectContaining({ gradingStatus: 'PENDING' }),
+            }));
+        });
+
+        it('HV không thêm được video ở góc mà bài mẫu không có', async () => {
+            jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(hv);
+            jest.spyOn(prisma.post, 'findUnique')
+                .mockResolvedValueOnce({ ...submission, leftVideo: 'old.mp4', media: ['old.mp4'] } as Post)
+                .mockResolvedValueOnce({ id: 'ex1', leftVideo: 'mau-trai.mp4', rightVideo: null } as Post);
+
+            await expect(service.editPost(mockToken, 'sub1', undefined, undefined, undefined, mockFile))
+                .rejects.toMatchObject({ code: ResponseCode.INVALID_PARAMETER_VALUE });
+            expect(prisma.post.update).not.toHaveBeenCalled();
+        });
+
+        it('HV đổi video ở góc bài mẫu có thì được, bài mẫu hai góc vẫn đổi từng góc', async () => {
+            jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(hv);
+            jest.spyOn(prisma.post, 'findUnique')
+                .mockResolvedValueOnce({ ...submission, leftVideo: 'l.mp4', rightVideo: 'r.mp4', media: ['l.mp4', 'r.mp4'] } as Post)
+                .mockResolvedValueOnce({ id: 'ex1', leftVideo: 'mau-trai.mp4', rightVideo: 'mau-phai.mp4' } as Post);
+
+            await service.editPost(mockToken, 'sub1', undefined, undefined, mockFile);
+
+            expect(prisma.post.update).toHaveBeenCalled();
+        });
+
+        it('chỉ sửa mô tả bài nộp thì không chấm lại', async () => {
+            jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(hv);
+            jest.spyOn(prisma.post, 'findUnique').mockResolvedValue(submission);
+
+            await service.editPost(mockToken, 'sub1', 'chỉ đổi chữ');
+
+            expect(prisma.comment.deleteMany).not.toHaveBeenCalled();
+        });
+    });
+
+    it('rejects a stale concurrent edit and never indexes a failed write', async () => {
+        jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(mockUser as User);
+        jest.spyOn(prisma.post, 'findUnique').mockResolvedValue(mockPost as Post);
+        jest.spyOn(prisma.post, 'count').mockResolvedValue(0);
+        jest.spyOn(prisma.post, 'update').mockRejectedValue(new Prisma.PrismaClientKnownRequestError('stale fixture', { code: 'P2025', clientVersion: 'test' }));
+        await expect(service.editPost(mockToken, mockPostId, 'fixture')).rejects.toMatchObject({ code: ResponseCode.ACTION_DONE_PREVIOUSLY });
+        expect(prisma.post.update).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ content: mockPost.content, media: { equals: mockPost.media }, isLocked: false, ownerId: mockUser.id }) }));
+        expect(searchService.indexPost).not.toHaveBeenCalled();
+    });
+
+    it('rejects edits to a locked post before writing', async () => {
+        jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(mockUser as User);
+        jest.spyOn(prisma.post, 'findUnique').mockResolvedValue({ ...mockPost, isLocked: true } as Post);
+        await expect(service.editPost(mockToken, mockPostId, 'fixture')).rejects.toMatchObject({ code: ResponseCode.NOT_ACCESS });
+        expect(prisma.post.update).not.toHaveBeenCalled();
     });
 
     it('[TC2] should throw ApiException (TOKEN_INVALID) when token is wrong', async () => {
@@ -114,10 +261,11 @@ describe('PostsService - editPost', () => {
         }
     });
 
-    it('should throw ApiException (NOT_ACCESS) when non-teacher tries to edit', async () => {
-        const hvUser = { ...mockUser, role: 'HV' };
+    it('should throw ApiException (NOT_ACCESS) when a student edits a post that is not theirs', async () => {
+        const hvUser = { ...mockUser, id: 'hv9', role: 'HV' };
         // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
         jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(hvUser as any);
+        jest.spyOn(prisma.post, 'findUnique').mockResolvedValue(mockPost as Post);
         const call = () => service.editPost(mockToken, mockPostId, 'New content');
         await expect(call()).rejects.toThrow(ApiException);
         try {
@@ -157,7 +305,7 @@ describe('PostsService - editPost', () => {
         jest.spyOn(prisma.post, 'findUnique').mockResolvedValue(mockPost as Post);
         jest.spyOn(prisma.post, 'count').mockResolvedValue(1);
 
-        const call = () => service.editPost(mockToken, mockPostId, 'New content');
+        const call = () => service.editPost(mockToken, mockPostId, 'New content', undefined, mockFile);
         await expect(call()).rejects.toThrow(ApiException);
         try {
             await call();

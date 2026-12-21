@@ -19,6 +19,7 @@ const mockUser: User = {
     height: null,
     status: UserStatus.ACTIVE,
     online: true,
+    verified: true,
     createdAt: new Date('2026-01-01'),
     updatedAt: new Date('2026-01-01'),
 };
@@ -26,7 +27,7 @@ const mockUser: User = {
 const mockOtherUser: User = {
     ...mockUser,
     id: 'user-b',
-    phonenumber: '0987654321',
+    phonenumber: '0000000002',
     username: 'otheruser',
     token: 'tok-b',
 };
@@ -219,6 +220,14 @@ describe('ProfileService', () => {
     });
 
     describe('setUserInfo', () => {
+        it('rejects a locked account before updating profile', async () => {
+            prisma.user.findFirst.mockResolvedValue(mockLockedUser);
+            prisma.user.update.mockClear();
+            await expect(service.setUserInfo({ token: 'fixture', username: 'newname' }))
+                .rejects.toMatchObject({ code: ResponseCode.ACCOUNT_LOCKED });
+            expect(prisma.user.update).not.toHaveBeenCalled();
+        });
+
         it('TC1: should update user info successfully', async () => {
             const updatedUser = { ...mockUser, username: 'newname' };
             prisma.user.findFirst.mockResolvedValue(mockUser);
@@ -270,6 +279,34 @@ describe('ProfileService', () => {
             } catch (e) {
                 expect((e as ApiException).code).toBe(ResponseCode.INVALID_PARAMETER_VALUE);
             }
+        });
+
+        it.each(['HV Demo', 'test123', 'test@user', 'Nguyễn'])(
+            'TC5g [BUG-12]: tên "%s" bị từ chối với thông báo tiếng Việt khớp quy tắc chữ cái không dấu và _',
+            async (username) => {
+                prisma.user.findFirst.mockResolvedValue(mockUser);
+
+                await expect(
+                    service.setUserInfo({ token: mockUser.token ?? undefined, username }),
+                ).rejects.toMatchObject({
+                    code: ResponseCode.INVALID_PARAMETER_VALUE,
+                    message:
+                        'Tên người dùng chỉ được gồm chữ cái không dấu và dấu gạch dưới (_), không có khoảng trắng hay chữ số',
+                });
+                expect(prisma.user.update).not.toHaveBeenCalled();
+            },
+        );
+
+        it('TC5h [BUG-12]: tên chỉ gồm chữ cái và gạch dưới vẫn được nhận', async () => {
+            prisma.user.findFirst.mockResolvedValue(mockUser);
+            prisma.user.update.mockResolvedValue({ ...mockUser, username: 'Hv_Demo' });
+
+            const result = await service.setUserInfo({
+                token: mockUser.token ?? undefined,
+                username: 'Hv_Demo',
+            });
+
+            expect(result.username).toBe('Hv_Demo');
         });
 
         it('TC5d: should throw error when username is too long', async () => {

@@ -1,9 +1,9 @@
 // Backend từ chối field thừa, nên so sánh CHÍNH XÁC body của từng lời gọi với DTO.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { listAccounts, listReports, setAccountStatus } from '../src/features/admin/api';
+import { listAccounts, listReports, setAccountStatus, toAdminAccount } from '../src/features/admin/api';
 import { changeInfoAfterSignup, login, logout, signup } from '../src/features/auth/api';
 import { approveEnrollment, listCourses, listEnrollmentRequests, requestCourse } from '../src/features/courses/api';
-import { createExercise, updateExercise } from '../src/features/exercises/api';
+import { createExercise, submitExercise, updateExercise } from '../src/features/exercises/api';
 import { addComment, getComments, likePost, reportPost } from '../src/features/interactions/api';
 import { getProfile } from '../src/features/profile/api';
 import { deleteSavedSearch, search } from '../src/features/search/api';
@@ -100,11 +100,19 @@ describe('hợp đồng request', () => {
         expect((await getComments('p', 0)).items.map((c) => c.id)).toEqual(['c2']);
     });
 
-    it('không gửi add_post khi bài tập mới thiếu một góc', async () => {
+    it('không gửi add_post khi bài tập mới không có video nào', async () => {
         setSession(gv);
         const calls = mockApi();
-        await expect(createExercise({ described: '', left: new File(['v'], 'a.mp4') })).rejects.toThrow('Cần đủ');
+        await expect(createExercise({ described: '' })).rejects.toThrow('ít nhất một video');
         expect(calls).toHaveLength(0);
+    });
+
+    it('bài tập mới và bài nộp chỉ một video vẫn gửi add_post', async () => {
+        setSession(gv);
+        const calls = mockApi(() => ({ data: { id: 'p9' } }));
+        await createExercise({ described: 'một góc', left: new File(['v'], 'a.mp4') });
+        await submitExercise('e1', 'gv-1', undefined, new File(['v'], 'b.mp4'));
+        expect(calls.map((c) => c.path)).toEqual(['add_post', 'add_post']);
     });
 
     it.each([[413, 'vượt giới hạn'], [415, 'không hỗ trợ']] as const)('hiểu lỗi tải video HTTP %i kể cả khi proxy trả HTML', async (status, message) => {
@@ -143,10 +151,11 @@ describe('hợp đồng request', () => {
         // Không được gửi last_id cùng index
         expect(calls[2].body).toEqual({ token: 'tok-gv', index: '1', count: '20', user_id: 'gv-1' });
         expect(calls[3]).toMatchObject({ method: 'DELETE', path: 'delete_post/p1', body: undefined });
+        expect(calls[3].headers.authorization).toBe('Bearer tok-gv');
         expect(calls[4].body).toEqual({ token: 'tok-gv', userId: 'u2' });
     });
 
-    it('admin: không gửi token vào /users, loại bỏ password/token, report dùng offset', async () => {
+    it('admin: token đi bằng header (không vào body), loại bỏ password/token, report dùng offset', async () => {
         setSession(gv);
         const calls = mockApi((c) => ({
             data: c.path === 'users' ? [{ id: '1', password: 'secret', token: 'secret', role: 'HV' }] : [],
@@ -155,9 +164,118 @@ describe('hợp đồng request', () => {
         await setAccountStatus('1', 'LOCKED');
         await listReports(2);
         expect(JSON.stringify(accounts)).not.toContain('secret');
-        expect(calls[0]).toMatchObject({ method: 'GET', body: undefined });
-        expect(calls[1]).toMatchObject({ method: 'PATCH', path: 'users/1', body: { status: 'LOCKED' } });
+        expect(calls[0]).toMatchObject({ method: 'GET', path: 'users', body: undefined });
+        expect(calls[0].headers.authorization).toBe('Bearer tok-gv');
+        // toEqual: body PATCH chỉ có đúng {status}, thừa field (kể cả token) là backend trả 1004
+        expect(calls[1]).toMatchObject({ method: 'PATCH', path: 'users/1' });
+        expect(calls[1].body).toEqual({ status: 'LOCKED' });
+        expect(calls[1].headers.authorization).toBe('Bearer tok-gv');
         expect(calls[2].body).toEqual({ token: 'tok-gv', index: '40', count: '20' });
+        expect(calls[2].headers.authorization).toBeUndefined();
+    });
+});
+
+describe('xác thực bằng header Authorization', () => {
+    it('auth "header": gửi Bearer, không đặt token vào body (kể cả khi có body)', async () => {
+        const calls = mockApi();
+        await apiRequest('users', { method: 'GET', auth: 'header' });
+        await apiRequest('users/1', { method: 'PATCH', auth: 'header', body: { status: 'LOCKED' } });
+        await apiRequest('x', { method: 'POST', auth: 'header', body: { a: '1' } });
+        await apiRequest('x', { method: 'POST', auth: 'header', multipart: true, body: { a: '1' } });
+        expect(calls.map((c) => c.headers.authorization)).toEqual(Array(4).fill('Bearer tok-hv'));
+        expect(calls.map((c) => c.body)).toEqual([undefined, { status: 'LOCKED' }, { a: '1' }, { a: '1' }]);
+        expect(calls[1].headers['content-type']).toBe('application/json');
+        expect(JSON.stringify(calls.map((c) => c.body))).not.toContain('tok-hv');
+    });
+
+    it('không gửi header khi không có phiên: báo 9998, không gọi server', async () => {
+        clearSession('logout');
+        const calls = mockApi();
+        await expect(apiRequest('users', { method: 'GET', auth: 'header' })).rejects.toMatchObject({ code: '9998' });
+        await expect(listAccounts()).rejects.toMatchObject({ code: '9998' });
+        await expect(deletePost('p1')).rejects.toMatchObject({ code: '9998' });
+        expect(calls).toHaveLength(0);
+    });
+
+    it('route công khai và chế độ cũ không gửi Authorization', async () => {
+        const calls = mockApi();
+        await apiRequest('login', { auth: false, body: { a: '1' } });
+        await apiRequest('x', { method: 'GET', auth: false });
+        await apiRequest('like_post', { body: { id: 'p' } });
+        expect(calls.map((c) => c.headers.authorization)).toEqual([undefined, undefined, undefined]);
+        // POST mặc định vẫn đặt token trong body như trước
+        expect(calls[2].body).toEqual({ token: 'tok-hv', id: 'p' });
+    });
+
+    it('token truyền riêng được dùng làm Bearer', async () => {
+        clearSession('logout');
+        const calls = mockApi();
+        await apiRequest('users', { method: 'GET', auth: 'header', token: 'tok-khac' });
+        expect(calls[0].headers.authorization).toBe('Bearer tok-khac');
+    });
+
+    it('listAccounts / setAccountStatus / deletePost gửi đúng method, URL, header, body', async () => {
+        setSession(gv);
+        const calls = mockApi((c) => ({ data: c.path === 'users' ? [] : {} }));
+        await listAccounts();
+        await setAccountStatus('a/b', 'ACTIVE');
+        await deletePost('p 1');
+        expect(calls.map((c) => [c.method, c.path])).toEqual([
+            ['GET', 'users'],
+            ['PATCH', 'users/a%2Fb'],
+            ['DELETE', 'delete_post/p%201'],
+        ]);
+        expect(calls.map((c) => c.headers.authorization)).toEqual(Array(3).fill('Bearer tok-gv'));
+        expect(calls.map((c) => c.body)).toEqual([undefined, { status: 'ACTIVE' }, undefined]);
+    });
+
+    it('1009: HV gọi /users hoặc người khác xóa bài -> báo không có quyền, giữ phiên, không xóa cache', async () => {
+        const cache = postKeys(hv.userId, 'p1');
+        writeCache(cache.detail, { id: 'p1' });
+        mockApi(() => ({ code: '1009', status: 403 }));
+        await expect(listAccounts()).rejects.toThrow('không có quyền');
+        await expect(setAccountStatus('1', 'LOCKED')).rejects.toMatchObject({ code: '1009' });
+        await expect(deletePost('p1')).rejects.toThrow('không có quyền');
+        expect(getSession()).not.toBeNull();
+        expect(readCache(cache.detail)).toBeTruthy();
+    });
+
+    it('9998 / 9991 khi dùng header: kết thúc phiên đúng lý do', async () => {
+        mockApi(() => ({ code: '9998', status: 401 }));
+        await expect(listAccounts()).rejects.toMatchObject({ code: '9998' });
+        expect(getSession()).toBeNull();
+        expect(getEndReason()).toBe('expired');
+        setSession(gv);
+        mockApi(() => ({ code: '9991', status: 401 }));
+        await expect(deletePost('p1')).rejects.toMatchObject({ code: '9991' });
+        expect(getEndReason()).toBe('locked');
+    });
+
+    it('9998 trả muộn cho token cũ không đá phiên mới', async () => {
+        mockApi(() => {
+            setSession(gv); // đổi tài khoản khi request đang bay
+            return { code: '9998', status: 401 };
+        });
+        await expect(listAccounts()).rejects.toMatchObject({ code: '9998' });
+        expect(getSession()?.token).toBe('tok-gv');
+    });
+
+    it('toAdminAccount chỉ giữ field hiển thị, bỏ password/token/devtoken nếu backend lỡ trả', () => {
+        const account = toAdminAccount({
+            id: 7,
+            phonenumber: '0900000000',
+            username: 'A',
+            avatar: '',
+            role: 'HV',
+            status: 'ACTIVE',
+            online: 1,
+            createdAt: '2026-01-01',
+            password: 'mat-khau',
+            token: 'jwt',
+            devtoken: 'fcm',
+        });
+        expect(Object.keys(account).sort()).toEqual(['avatar', 'createdAt', 'id', 'online', 'phonenumber', 'role', 'status', 'username']);
+        expect(JSON.stringify(account)).not.toMatch(/mat-khau|jwt|fcm/);
     });
 });
 

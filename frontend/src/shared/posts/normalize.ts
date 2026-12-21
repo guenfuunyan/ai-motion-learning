@@ -6,7 +6,7 @@ export interface RawPost {
     post_id?: string;
     id?: string;
     described?: string;
-    video?: { url: string; thumb?: string }[];
+    video?: { url: string; thumb?: string; side?: 'left' | 'right' }[];
     created?: string;
     like?: string;
     comment?: string;
@@ -33,6 +33,7 @@ export function toPostSummary(raw: RawPost): PostSummary {
             url: v.url,
             // "thumbnail_0.jpg" là giá trị giữ chỗ, không phải ảnh thật
             thumb: v.thumb && !/^thumbnail_\d+\.jpg$/.test(v.thumb) ? v.thumb : '',
+            side: v.side === 'left' || v.side === 'right' ? v.side : undefined,
         })),
         author: {
             id: raw.author?.id ?? '',

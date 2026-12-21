@@ -6,6 +6,9 @@ import { ApiException } from '../common/exceptions/api.exception.ts';
 import { MediaService } from '../posts/media.service.ts';
 import { EventsGateway } from '../events/events.gateway.ts';
 
+// Đề tài: một khóa học chứa tối đa 500 HV.
+export const MAX_STUDENTS_PER_COURSE = 500;
+
 @Injectable()
 export class CoursesService implements ICourseQuery {
     constructor(
@@ -13,6 +16,17 @@ export class CoursesService implements ICourseQuery {
         private mediaService: MediaService,
         private eventsGateway: EventsGateway,
     ) {}
+
+    // shortcut: đếm cả HV đã ghi danh rồi, nên duyệt lại một yêu cầu cũ khi khóa đã đầy cũng bị từ chối (hiếm, vô hại).
+    private async assertCourseHasRoom(teacherId: string) {
+        const total = await this.prisma.enrollment.count({ where: { teacherId } });
+        if (total >= MAX_STUDENTS_PER_COURSE) {
+            throw new ApiException(
+                ResponseCode.NOT_ACCESS,
+                `Khóa học đã đủ ${MAX_STUDENTS_PER_COURSE} học viên`,
+            );
+        }
+    }
 
     async setApproveEnrollment(token: string, user_id: string, is_accept: string) {
         const requester = await this.prisma.user.findFirst({ where: { token } });
@@ -60,9 +74,12 @@ export class CoursesService implements ICourseQuery {
         }
 
         if (is_accept === '1') {
+            await this.assertCourseHasRoom(requester.id);
             await this.prisma.$transaction(async (tx) => {
-                await tx.enrollment.create({
-                    data: { studentId: user_id, teacherId: requester.id },
+                // Đã ghi danh từ trước thì vẫn coi là duyệt xong và xóa yêu cầu, không báo lỗi DB
+                await tx.enrollment.createMany({
+                    data: [{ studentId: user_id, teacherId: requester.id }],
+                    skipDuplicates: true,
                 });
                 await tx.enrollmentRequest.delete({ where: { id: request.id } });
             });
@@ -310,15 +327,24 @@ export class CoursesService implements ICourseQuery {
         if (requester.status === 'LOCKED') {
             throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
         }
+        if (requester.role !== 'HV') {
+            throw new ApiException(ResponseCode.NOT_ACCESS, 'Not access');
+        }
 
         const teacher = await this.prisma.user.findUnique({ where: { id: course_id } });
-        if (!teacher || teacher.role !== 'GV') {
+        if (!teacher || teacher.role !== 'GV' || teacher.status === 'LOCKED') {
             throw new ApiException(ResponseCode.USER_NOT_VALIDATED, 'User not validated');
         }
 
         const student = await this.prisma.user.findUnique({ where: { id: user_id } });
         if (!student) {
             throw new ApiException(ResponseCode.USER_NOT_VALIDATED, 'User not validated');
+        }
+        if (requester.id !== student.id || student.role !== 'HV') {
+            throw new ApiException(ResponseCode.NOT_ACCESS, 'Not access');
+        }
+        if (student.status === 'LOCKED') {
+            throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
         }
 
         const isBlocked = await this.prisma.block.findFirst({
@@ -335,6 +361,22 @@ export class CoursesService implements ICourseQuery {
                 'Không thể đăng ký học do có thiết lập chặn giữa giảng viên và học viên',
             );
         }
+
+        const alreadyEnrolled = await this.prisma.enrollment.findFirst({
+            where: { teacherId: course_id, studentId: user_id },
+        });
+        const alreadyRequested = await this.prisma.enrollmentRequest.findFirst({
+            where: { teacherId: course_id, studentId: user_id },
+        });
+        if (alreadyEnrolled || alreadyRequested) {
+            throw new ApiException(
+                ResponseCode.ACTION_DONE_PREVIOUSLY,
+                alreadyEnrolled
+                    ? 'Bạn đã ghi danh khóa học này'
+                    : 'Bạn đã gửi yêu cầu ghi danh trước đó',
+            );
+        }
+        await this.assertCourseHasRoom(course_id);
 
         const request = await this.prisma.enrollmentRequest.create({
             data: {

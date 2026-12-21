@@ -12,8 +12,13 @@ const mockPrisma = {
         findFirst: jest.fn(),
         findUnique: jest.fn(),
     },
+    enrollment: {
+        findFirst: jest.fn(),
+        count: jest.fn(),
+    },
     enrollmentRequest: {
         create: jest.fn(),
+        findFirst: jest.fn(),
     },
     block: {
         findFirst: jest.fn(),
@@ -39,6 +44,39 @@ describe('CoursesService - setRequestCourse', () => {
         service = module.get<CoursesService>(CoursesService);
         jest.clearAllMocks();
         mockPrisma.block.findFirst.mockResolvedValue(null);
+        mockPrisma.enrollment.findFirst.mockResolvedValue(null);
+        mockPrisma.enrollment.count.mockResolvedValue(0);
+        mockPrisma.enrollmentRequest.findFirst.mockResolvedValue(null);
+    });
+
+    it.each([
+        ['đã ghi danh', 'enrollment'],
+        ['đã có yêu cầu chờ duyệt', 'enrollmentRequest'],
+    ] as const)('trùng: %s → ACTION_DONE_PREVIOUSLY, không tạo yêu cầu mới', async (_label, table) => {
+        const teacher = { id: 'teacher-1', role: 'GV', status: 'ACTIVE' };
+        const student = { id: 'student-1', role: 'HV', status: 'ACTIVE' };
+        mockPrisma.user.findFirst.mockResolvedValue(student);
+        mockPrisma.user.findUnique.mockResolvedValueOnce(teacher).mockResolvedValueOnce(student);
+        mockPrisma[table].findFirst.mockResolvedValue({ id: 'existing' });
+
+        await expect(service.setRequestCourse('valid-token', teacher.id, student.id)).rejects.toMatchObject({
+            code: ResponseCode.ACTION_DONE_PREVIOUSLY,
+        });
+        expect(mockPrisma.enrollmentRequest.create).not.toHaveBeenCalled();
+    });
+
+
+    it('khóa học đã đủ 500 học viên → NOT_ACCESS, không tạo yêu cầu', async () => {
+        const teacher = { id: 'teacher-1', role: 'GV', status: 'ACTIVE' };
+        const student = { id: 'student-1', role: 'HV', status: 'ACTIVE' };
+        mockPrisma.user.findFirst.mockResolvedValue(student);
+        mockPrisma.user.findUnique.mockResolvedValueOnce(teacher).mockResolvedValueOnce(student);
+        mockPrisma.enrollment.count.mockResolvedValue(500);
+
+        await expect(service.setRequestCourse('valid-token', teacher.id, student.id)).rejects.toMatchObject({
+            code: ResponseCode.NOT_ACCESS,
+        });
+        expect(mockPrisma.enrollmentRequest.create).not.toHaveBeenCalled();
     });
 
     // TC1: Gửi yêu cầu tham gia khoá học thành công
@@ -71,6 +109,15 @@ describe('CoursesService - setRequestCourse', () => {
     });
 
     // TC2: Token sai
+    it('rejects a request submitted on behalf of another student before writing', async () => {
+        mockPrisma.user.findFirst.mockResolvedValue({ id: 'requester', role: 'HV', status: 'ACTIVE' });
+        mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'teacher', role: 'GV', status: 'ACTIVE' })
+            .mockResolvedValueOnce({ id: 'other-student', role: 'HV', status: 'ACTIVE' });
+        await expect(service.setRequestCourse('fixture-token', 'teacher', 'other-student'))
+            .rejects.toMatchObject({ code: ResponseCode.NOT_ACCESS });
+        expect(mockPrisma.enrollmentRequest.create).not.toHaveBeenCalled();
+    });
+
     it('TC2: invalid token - throws ApiException TOKEN_INVALID', async () => {
         mockPrisma.user.findFirst.mockResolvedValue(null);
 

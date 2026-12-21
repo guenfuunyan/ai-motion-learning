@@ -1,44 +1,51 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { errorMessage, isNetworkError } from '../../shared/api/errors';
 import type { PostSummary } from '../../shared/api/types';
 import { readCache, writeCache } from '../../shared/cache/cache';
 import { can } from '../../shared/permissions/permissions';
 import { getPost } from '../../shared/posts/api';
 import { accessLost, invalidatePosts, postKeys } from '../../shared/posts/cache';
-import { getSession, useSession } from '../../shared/session/session';
+import { getSessionRevision, useSession } from '../../shared/session/session';
 import { ErrorBanner, Loading, PageHeader } from '../../shared/ui';
 import { SubmitExerciseButton } from '../exercises/SubmitExerciseButton';
 import { GradePanel } from '../grading/GradePanel';
 import { PostItem } from '../interactions/PostItem';
 import { getProfile } from '../profile/api';
+import { useRealtimeEvent } from '../realtime';
 
 function PostDetail({ postId }: { postId: string }) {
-    const { userId, role } = useSession()!;
+    const { userId, role, token } = useSession()!;
+    const navigate = useNavigate();
     const [post, setPost] = useState<PostSummary>();
     const [error, setError] = useState('');
     const [version, setVersion] = useState(0);
     const [eligibleAuthor, setEligibleAuthor] = useState('');
     const [ownedExercise, setOwnedExercise] = useState('');
     const refresh = () => { setPost(undefined); setError(''); setVersion((value) => value + 1); };
+    useRealtimeEvent('reconnected', () => {
+        if (!post || error) setVersion((value) => value + 1);
+    });
 
     useEffect(() => {
         let active = true;
+        const sessionRevision = getSessionRevision();
         const { detail } = postKeys(userId, postId);
         getPost(postId).then((loaded) => {
-            if (!active || getSession()?.userId !== userId) return;
+            if (!active || sessionRevision !== getSessionRevision()) return;
             if (loaded.isBlocked || loaded.banned) invalidatePosts(userId, postId);
             else writeCache(detail, loaded);
             setPost(loaded);
+            setError('');
         }).catch((e) => {
-            if (!active || getSession()?.userId !== userId) return;
+            if (!active || sessionRevision !== getSessionRevision()) return;
             if (accessLost(e)) invalidatePosts(userId, postId);
             const saved = isNetworkError(e) ? readCache<PostSummary>(detail) : undefined;
             setPost(saved);
             setError(saved ? `${errorMessage(e)} Đang xem bản đã lưu của bài viết. Video cần kết nối mạng.` : errorMessage(e));
         });
         return () => { active = false; };
-    }, [postId, userId, version]);
+    }, [postId, userId, token, version]);
 
     const visible = post && !post.isBlocked && !post.banned;
     const authorToCheck = visible && !error && can(role, 'submitExercise') && !post.exerciseId && post.author.id !== userId ? post.author.id : '';
@@ -68,7 +75,7 @@ function PostDetail({ postId }: { postId: string }) {
             <ErrorBanner message={error} onRetry={refresh} />
             {!post && !error && <Loading />}
             {post && (
-                <PostItem post={post} extra={visible ? (
+                <PostItem post={post} onDeleted={() => navigate('/feed', { replace: true })} extra={visible ? (
                     <>
                         {authorToCheck && eligibleAuthor === authorToCheck && <SubmitExerciseButton exercise={post} teacherId={authorToCheck} />}
                         {post.exerciseId && (

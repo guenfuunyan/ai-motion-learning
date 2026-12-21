@@ -8,6 +8,13 @@ import './newsfeed.css';
 
 const ANGLES = ['Góc trái', 'Góc phải'];
 
+// split với nhóm bắt: phần tử lẻ là hashtag. Bấm vào để xem các bài cùng khóa học / bài tập.
+function LinkedText({ text }: { text: string }) {
+    return <>{text.split(/(#[\p{L}\p{N}_]+)/gu).map((part, i) => i % 2
+        ? <Link key={i} to={`/search?q=${encodeURIComponent(part)}`}>{part}</Link>
+        : part)}</>;
+}
+
 function PostText({ text }: { text: string }) {
     const paragraph = useRef<HTMLParagraphElement>(null);
     const [expanded, setExpanded] = useState(false);
@@ -26,7 +33,7 @@ function PostText({ text }: { text: string }) {
 
     return (
         <>
-            <p ref={paragraph} className={expanded ? 'described' : 'described post-clamped'}>{text}</p>
+            <p ref={paragraph} className={expanded ? 'described' : 'described post-clamped'}><LinkedText text={text} /></p>
             {!expanded && overflowing && <AppButton variant="link" onClick={() => setExpanded(true)}>Xem thêm</AppButton>}
         </>
     );

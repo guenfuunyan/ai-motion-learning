@@ -8,13 +8,10 @@
   "scripts": {
     "build": "nest build",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
-    "prestart": "npm run lint:check",
     "start": "nest start",
-    "prestart:dev": "npm run lint:check",
     "start:dev": "nest start --watch",
-    "prestart:debug": "npm run lint:check",
     "start:debug": "nest start --debug --watch",
-    "start:prod": "node dist/main",
+    "start:prod": "node dist/src/main.js",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\"",
     "lint:check": "eslint \"{src,apps,libs,test}/**/*.ts\"",
     "lint:fix": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
@@ -97,7 +94,8 @@
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
     "setupFiles": [
-      "<rootDir>/src/polyfill.ts"
+      "<rootDir>/src/polyfill.ts",
+      "<rootDir>/test/jest-env.ts"
     ]
   }
 }

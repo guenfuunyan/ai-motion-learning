@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service.ts';
 import { User, UserStatus } from '@prisma/client';
 import { ApiException } from '../common/exceptions/api.exception.ts';
 import { ResponseCode } from '../enums/response-code.enum.ts';
+import { SYSTEM_BOT_USER_ID } from '../common/constants/system-bot.ts';
 
 @Injectable()
 export class ProfileService {
@@ -83,6 +84,17 @@ export class ProfileService {
         });
     }
 
+    async authenticateProfileUpdate(token?: string): Promise<User> {
+        const user = token ? await this.prisma.user.findFirst({ where: { token } }) : null;
+        if (!user || user.id === SYSTEM_BOT_USER_ID) {
+            throw new ApiException(ResponseCode.NO_DATA, 'User not found');
+        }
+        if (user.status === UserStatus.LOCKED) {
+            throw new ApiException(ResponseCode.ACCOUNT_LOCKED, 'Account is locked');
+        }
+        return user;
+    }
+
     async setUserInfo(data: {
         token?: string;
         username?: string;
@@ -90,13 +102,7 @@ export class ProfileService {
         coverImage?: string;
         description?: string;
     }) {
-        const user = await this.prisma.user.findFirst({
-            where: { token: data.token },
-        });
-
-        if (!user) {
-            throw new ApiException(ResponseCode.NO_DATA, 'User not found');
-        }
+        const user = await this.authenticateProfileUpdate(data.token);
 
         const updateData: {
             username?: string;
@@ -118,7 +124,7 @@ export class ProfileService {
             if (!usernameRegex.test(normalizedUsername)) {
                 throw new ApiException(
                     ResponseCode.INVALID_PARAMETER_VALUE,
-                    'Username can only contain letters and underscores, must start with a letter or underscore',
+                    'Tên người dùng chỉ được gồm chữ cái không dấu và dấu gạch dưới (_), không có khoảng trắng hay chữ số',
                 );
             }
             if (normalizedUsername.length > 50) {

@@ -20,6 +20,7 @@ const mockUser: User = {
     height: null,
     status: UserStatus.ACTIVE,
     online: false,
+    verified: true,
     createdAt: new Date('2026-01-01'),
     updatedAt: new Date('2026-01-01'),
 };
@@ -45,6 +46,7 @@ const mockReadNotification: Notification = {
 };
 
 const mockPrisma = {
+    $transaction: jest.fn(),
     notification: {
         findMany: jest.fn(),
         count: jest.fn(),
@@ -59,6 +61,7 @@ describe('NotificationsService', () => {
 
     beforeEach(async () => {
         jest.clearAllMocks();
+        mockPrisma.$transaction.mockImplementation((operation: (tx: typeof mockPrisma) => unknown) => operation(mockPrisma));
         const module: TestingModule = await Test.createTestingModule({
             providers: [
                 NotificationsService,
@@ -170,6 +173,24 @@ describe('NotificationsService', () => {
     });
 
     describe('setReadNotification', () => {
+        it('rolls back the read flag if badge counting fails', async () => {
+            let committedRead = false;
+            const update = jest.fn().mockImplementation(async () => { stagedRead = true; });
+            let stagedRead = committedRead;
+            mockPrisma.$transaction.mockImplementationOnce(async (operation) => {
+                stagedRead = committedRead;
+                const result = await operation({ notification: {
+                    findUnique: jest.fn().mockResolvedValue(mockNotification),
+                    update,
+                    count: jest.fn().mockRejectedValue(new Error('badge count failed')),
+                } });
+                committedRead = stagedRead;
+                return result;
+            });
+            await expect(service.setReadNotification(mockUser, mockNotification.id)).rejects.toThrow('badge count failed');
+            expect(update).toHaveBeenCalledTimes(1);
+            expect(committedRead).toBe(false);
+        });
         it('TC1: should mark notification as read and return updated badge', async () => {
             prisma.notification.findUnique.mockResolvedValue(mockNotification);
             prisma.notification.update.mockResolvedValue({

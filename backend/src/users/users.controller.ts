@@ -31,13 +31,25 @@ import {
     GetListBlocksDto,
 } from './users.dto.ts';
 import { TokenGuard } from '../common/guards/token.guard.ts';
+import { AdminGuard } from '../common/guards/admin.guard.ts';
 import { CurrentUser } from '../common/decorators/current-user.decorator.ts';
 import type { User } from '@prisma/client';
 import { ApiResponse } from '../common/dto/api-response.dto.ts';
 import { ResponseCode } from '../enums/response-code.enum.ts';
 import { ApiException } from '../common/exceptions/api.exception.ts';
 
+// Response của /users không bao giờ chứa credential (password/token).
+function toPublicUser<T extends { password?: unknown; token?: unknown }>(
+    user: T,
+): Omit<T, 'password' | 'token'> {
+    const { password: _password, token: _token, ...publicUser } = user;
+    return publicUser;
+}
+
+// Quản trị người dùng: chỉ admin (phonenumber thuộc ADMIN_PHONES) đã đăng nhập.
+// Token ở body.token hoặc header Authorization: Bearer.
 @Controller('users')
+@UseGuards(TokenGuard, AdminGuard)
 export class UsersController {
     constructor(private readonly usersService: UsersService) {}
 
@@ -45,25 +57,25 @@ export class UsersController {
     @HttpCode(HttpStatus.CREATED)
     async create(@Body() createUserDto: CreateUserDto) {
         const result = await this.usersService.create(createUserDto);
-        return ApiResponse.success(result);
+        return ApiResponse.success(toPublicUser(result));
     }
 
     @Get()
     async findAll() {
         const result = await this.usersService.findAll();
-        return ApiResponse.success(result);
+        return ApiResponse.success(result.map(toPublicUser));
     }
 
     @Get(':id')
     async findOne(@Param('id', ParseUUIDPipe) id: string) {
         const result = await this.usersService.findOne(id);
-        return ApiResponse.success(result);
+        return ApiResponse.success(toPublicUser(result));
     }
 
     @Patch(':id')
     async update(@Param('id', ParseUUIDPipe) id: string, @Body() updateUserDto: UpdateUserDto) {
         const result = await this.usersService.update(id, updateUserDto);
-        return ApiResponse.success(result);
+        return ApiResponse.success(toPublicUser(result));
     }
 
     @Delete(':id')
@@ -107,6 +119,7 @@ export class UserInfoController {
             coverImage?: Express.Multer.File[];
         },
     ) {
+        await this.profileService.authenticateProfileUpdate(dto.token);
         let avatarUrl: string | undefined = dto.avatar;
         if (files?.avatar?.[0]) {
             avatarUrl = await this.mediaService.uploadImage(files.avatar[0]);

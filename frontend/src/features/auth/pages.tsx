@@ -7,6 +7,7 @@ import { Brand, Notice, OfflineBanner } from '../../shared/ui';
 import { CompleteProfileForm } from './CompleteProfileForm';
 import { LoginForm } from './LoginForm';
 import { SignupForm } from './SignupForm';
+import { safeFrom } from './redirect';
 import { VerifyCodeForm } from './VerifyCodeForm';
 import './auth.css';
 
@@ -73,17 +74,19 @@ function AuthLayout({ title, children }: { title: string; children: ReactNode })
 
 export function LoginPage() {
     const reason = getEndReason();
+    const from = safeFrom(useLocation().state); // trang đã xin trước khi bị chuyển về đây, giữ lại khi sang màn xác minh
     return (
         <AuthLayout title="Đăng nhập">
             {reason === 'expired' && <Notice>Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.</Notice>}
+            {reason === 'elsewhere' && <Notice>Tài khoản của bạn vừa được đăng nhập ở một thiết bị khác.</Notice>}
             {reason === 'locked' && <Notice>Tài khoản của bạn đã bị khóa.</Notice>}
-            <LoginForm />
+            <LoginForm from={from} />
             <div className="auth-links">
                 <p>
                     Chưa có tài khoản? <Link to="/signup">Đăng ký</Link>
                 </p>
                 <p>
-                    Chưa nhập mã? <Link to="/verify">Xác minh tài khoản</Link>
+                    Chưa nhập mã? <Link to="/verify" state={from ? { from } : undefined}>Xác minh tài khoản</Link>
                 </p>
             </div>
         </AuthLayout>
@@ -106,12 +109,13 @@ export function SignupPage() {
 
 export function VerifyPage() {
     const state = (useLocation().state ?? {}) as { phone?: string; code?: string; role?: Role };
+    const from = safeFrom(state);
     return (
         <AuthLayout title="Xác minh tài khoản">
             <VerifyCodeForm initialPhone={state.phone} initialCode={state.code} roleHint={state.role} />
             <div className="auth-links">
                 <p>
-                    <Link to="/login">Quay lại đăng nhập</Link>
+                    <Link to="/login" state={from ? { from } : undefined}>Quay lại đăng nhập</Link>
                 </p>
             </div>
         </AuthLayout>

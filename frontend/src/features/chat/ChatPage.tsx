@@ -11,7 +11,8 @@ import {
 import { Code, errorMessage, isCode } from '../../shared/api/errors';
 import { formatDateTime } from '../../shared/format/date';
 import { mergeById, usePagedList } from '../../shared/hooks/usePagedList';
-import { useSession } from '../../shared/session/session';
+import { getSessionRevision, useSession } from '../../shared/session/session';
+import { PAGE_SIZE } from '../../config';
 import {
     AppButton,
     Avatar,
@@ -62,6 +63,7 @@ function ConversationThread({
     onBack,
     onRead,
     onSent,
+    onMessageDeleted,
     onDeleted,
 }: {
     target: ChatTarget;
@@ -71,9 +73,11 @@ function ConversationThread({
     onBack: () => void;
     onRead: () => void;
     onSent: (text: string, created: string) => void;
+    onMessageDeleted: () => void;
     onDeleted: () => void;
 }) {
     const me = useSession()!.userId;
+    const sessionRevision = getSessionRevision();
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [pending, setPending] = useState<PendingMessage[]>([]);
     const [loading, setLoading] = useState(true);
@@ -96,56 +100,88 @@ function ConversationThread({
     const scrollRestoreRef = useRef<number | null>(null);
     const shouldScrollBottomRef = useRef(true);
     const localSeqRef = useRef(0);
+    const mounted = useRef(false);
+    const readRevision = useRef(0);
+    const reloading = useRef<{ dirty: boolean } | undefined>(undefined);
+    const reading = useRef(false);
+    const readContext = useRef({ hasUnread, onRead });
+    readContext.current = { hasUnread, onRead };
+    const activeSession = () => mounted.current && sessionRevision === getSessionRevision();
 
-    const loadInitial = useCallback(async () => {
-        setLoading(true);
-        setError('');
-        pageRef.current = 0;
-        shouldScrollBottomRef.current = true;
-        try {
-            const [conv, profileResult] = await Promise.all([
-                getConversation(target, 0),
-                target.partnerId
-                    ? getProfile(target.partnerId).then(
-                          (profile) => ({ ok: true as const, profile }),
-                          (err) => ({ ok: false as const, err }),
-                      )
-                    : Promise.resolve(null),
-            ]);
-            setMessages(conv.items);
-            setHasMore(conv.hasMore);
+    const markRead = useCallback(() => {
+        if (!activeSession() || reading.current) return;
+        reading.current = true;
+        void markConversationRead(target)
+            .then(() => { if (activeSession()) readContext.current.onRead(); })
+            .catch(() => {})
+            .finally(() => { reading.current = false; });
+    }, [target.partnerId, target.conversationId, sessionRevision]);
 
-            let nextBlock: BlockState = conv.isBlocked ? 'blocked' : 'none';
-            if (profileResult) {
-                if (profileResult.ok) {
-                    if (profileResult.profile.isBlocked) nextBlock = 'blocked_by_me';
-                } else if (isCode(profileResult.err, Code.NO_DATA)) {
-                    nextBlock = 'blocked';
+    const loadInitial = useCallback(() => {
+        if (!activeSession()) return;
+        if (reloading.current) { reloading.current.dirty = true; return; }
+        const pending = { dirty: false };
+        reloading.current = pending;
+        void Promise.resolve().then(async () => {
+            while (reloading.current === pending && activeSession()) {
+                pending.dirty = false;
+                const mine = ++readRevision.current;
+                setError('');
+                setLoadingOlder(false);
+                olderBusyRef.current = false;
+                scrollRestoreRef.current = null;
+                const current = () => activeSession() && mine === readRevision.current && !pending.dirty;
+                try {
+                    const [conv, profileResult] = await Promise.all([
+                        getConversation(target, 0, (pageRef.current + 1) * PAGE_SIZE),
+                        target.partnerId
+                            ? getProfile(target.partnerId).then(
+                                  (profile) => ({ ok: true as const, profile }),
+                                  (err) => ({ ok: false as const, err }),
+                              )
+                            : Promise.resolve(null),
+                    ]);
+                    if (!current()) continue;
+                    shouldScrollBottomRef.current = true;
+                    setMessages(mergeById([], conv.items, (message) => message.id));
+                    setHasMore(conv.hasMore);
+
+                    let nextBlock: BlockState = conv.isBlocked ? 'blocked' : 'none';
+                    if (profileResult) {
+                        if (profileResult.ok) {
+                            if (profileResult.profile.isBlocked) nextBlock = 'blocked_by_me';
+                        } else if (isCode(profileResult.err, Code.NO_DATA)) {
+                            nextBlock = 'blocked';
+                        }
+                    }
+                    setBlockState(nextBlock);
+
+                    if (nextBlock === 'none' && (readContext.current.hasUnread || conv.items.some((m) => !m.isRead && m.senderId !== me))) {
+                        markRead();
+                    } else if (readContext.current.hasUnread) {
+                        readContext.current.onRead();
+                    }
+                } catch (e) {
+                    if (!current()) continue;
+                    if (isCode(e, Code.NO_DATA)) {
+                        setBlockState('blocked');
+                        setMessages([]);
+                    } else {
+                        setError(errorMessage(e));
+                    }
+                } finally {
+                    if (current()) setLoading(false);
                 }
+                if (!pending.dirty) break;
             }
-            setBlockState(nextBlock);
-
-            if (nextBlock === 'none' && (hasUnread || conv.items.some((m) => !m.isRead && m.senderId !== me))) {
-                markConversationRead(target)
-                    .then(() => onRead())
-                    .catch(() => {});
-            } else if (hasUnread) {
-                onRead();
-            }
-        } catch (e) {
-            if (isCode(e, Code.NO_DATA)) {
-                setBlockState('blocked');
-                setMessages([]);
-            } else {
-                setError(errorMessage(e));
-            }
-        } finally {
-            setLoading(false);
-        }
-    }, [target.partnerId, target.conversationId, hasUnread, me, onRead]);
+            if (reloading.current === pending) reloading.current = undefined;
+        });
+    }, [target.partnerId, target.conversationId, me, sessionRevision, markRead]);
 
     useEffect(() => {
-        void loadInitial();
+        mounted.current = true;
+        loadInitial();
+        return () => { mounted.current = false; readRevision.current++; reloading.current = undefined; };
     }, [loadInitial]);
 
     // CONG-03: Cập nhật nội dung hội thoại.
@@ -156,6 +192,10 @@ function ConversationThread({
     useRealtimeEvent('deletemessage', () => {
         void loadInitial();
     });
+    useRealtimeEvent('reconnected', loadInitial);
+    useEffect(() => {
+        if (hasUnread && !loading && !error && blockState === 'none') markRead();
+    }, [hasUnread, loading, error, blockState, markRead]);
 
     useLayoutEffect(() => {
         const el = listRef.current;
@@ -171,7 +211,8 @@ function ConversationThread({
     }, [messages, pending]);
 
     const loadOlder = useCallback(async () => {
-        if (olderBusyRef.current || !hasMore || loading) return;
+        if (olderBusyRef.current || reloading.current || !hasMore || loading) return;
+        const mine = readRevision.current;
         olderBusyRef.current = true;
         setLoadingOlder(true);
         const container = listRef.current;
@@ -179,17 +220,21 @@ function ConversationThread({
         const nextPage = pageRef.current + 1;
         try {
             const older = await getConversation(target, nextPage);
+            if (!activeSession() || mine !== readRevision.current) return;
             pageRef.current = nextPage;
             setMessages((prev) => mergeById(older.items, prev, (m) => m.id));
             setHasMore(older.hasMore);
         } catch (e) {
+            if (!activeSession() || mine !== readRevision.current) return;
             scrollRestoreRef.current = null;
             setError(errorMessage(e));
         } finally {
-            olderBusyRef.current = false;
-            setLoadingOlder(false);
+            if (activeSession() && mine === readRevision.current) {
+                olderBusyRef.current = false;
+                setLoadingOlder(false);
+            }
         }
-    }, [hasMore, loading, target.partnerId, target.conversationId]);
+    }, [hasMore, loading, target.partnerId, target.conversationId, sessionRevision]);
 
     function onMessagesScroll() {
         const el = listRef.current;
@@ -225,6 +270,8 @@ function ConversationThread({
         setDraftError('');
         try {
             const sent = await sendMessage(target, trimmed);
+            if (!activeSession()) return;
+            if (reloading.current) reloading.current.dirty = true;
             const created = sent?.created || new Date().toISOString();
             const messageItem: ChatMessage = sent ?? {
                 id: localId,
@@ -240,6 +287,7 @@ function ConversationThread({
             shouldScrollBottomRef.current = true;
             onSent(trimmed, created);
         } catch (e) {
+            if (!activeSession()) return;
             const msg = errorMessage(e);
             setPending((prev) => {
                 const exists = prev.some((p) => p.localId === localId);
@@ -264,7 +312,10 @@ function ConversationThread({
         setDeletingMsgId(messageId);
         try {
             await deleteMessage(messageId);
+            if (!activeSession()) return;
+            if (reloading.current) reloading.current.dirty = true;
             setMessages((prev) => prev.filter((m) => m.id !== messageId));
+            onMessageDeleted(); // dòng xem trước "tin cuối" ở danh sách hội thoại phải đổi theo
             showToast('Đã xóa tin nhắn.', 'info');
         } catch (e) {
             showToast(errorMessage(e), 'error');
@@ -279,6 +330,7 @@ function ConversationThread({
         setDeleteThreadError('');
         try {
             await deleteConversation(target);
+            if (!activeSession()) return;
             setConfirmDeleteThread(false);
             showToast('Đã xóa hội thoại.', 'info');
             onDeleted();
@@ -458,7 +510,7 @@ function ConversationThread({
 }
 
 export function ChatPage() {
-    const { userId } = useSession()!;
+    const { userId, token } = useSession()!;
     const [params, setParams] = useSearchParams();
     const navigate = useNavigate();
     const selectedPartner = params.get('partner') ?? '';
@@ -466,20 +518,22 @@ export function ChatPage() {
     const selectedConversationId = params.get('conversation') ?? '';
 
     const list = usePagedList({
-        key: userId,
+        key: `${userId}:${token}`,
         cacheKey: `conversations:${userId}`,
         fetchPage: listConversations,
+        fetchPrefix: (pages) => listConversations(0, pages * PAGE_SIZE),
         getId: (c) => c.id || c.partnerId,
     });
 
     // CONG-03: Cập nhật danh sách hội thoại.
     useRealtimeEvent('onmessage', () => {
-        void list.refresh();
+        list.revalidate();
     });
 
     useRealtimeEvent('deletemessage', () => {
-        void list.refresh();
+        list.revalidate();
     });
+    useRealtimeEvent('reconnected', list.revalidate);
 
     const active = list.items.find(
         (c) => (selectedPartner && c.partnerId === selectedPartner) || (selectedConversationId && c.id === selectedConversationId),
@@ -505,7 +559,8 @@ export function ChatPage() {
                 return match ? { ...c, unreadCount: 0 } : c;
             }),
         );
-    }, [list.setItems, selectedPartner, selectedConversationId]);
+        list.revalidate();
+    }, [list.setItems, list.revalidate, selectedPartner, selectedConversationId]);
 
     const handleSent = useCallback(
         (text: string, created: string) => {
@@ -578,7 +633,7 @@ export function ChatPage() {
                 <div className="chat-main">
                     {activeTarget ? (
                         <ConversationThread
-                            key={selectedPartner || selectedConversationId}
+                            key={`${token}:${selectedPartner || selectedConversationId}`}
                             target={activeTarget}
                             partnerName={active?.partnerName || selectedPartnerName || 'Người dùng'}
                             partnerAvatar={active?.partnerAvatar || ''}
@@ -586,6 +641,7 @@ export function ChatPage() {
                             onBack={() => navigate('/chat')}
                             onRead={markReadInList}
                             onSent={handleSent}
+                            onMessageDeleted={list.revalidate}
                             onDeleted={() => {
                                 list.setItems((prev) =>
                                     prev.filter(

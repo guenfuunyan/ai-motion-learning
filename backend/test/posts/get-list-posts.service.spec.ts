@@ -94,6 +94,23 @@ describe('PostsService - getListPosts', () => {
         expect(result.posts).toHaveLength(1);
     });
 
+    it('[BUG-03] giảng viên đã chặn không được ưu tiên dù học viên đã ghi danh', async () => {
+        const viewer = { id: 'user1', token: 'valid_token', status: 'ACTIVE', role: 'HV' };
+        const post = { id: 'p1', content: 'x', media: [], createdAt: new Date(), likeIds: [], commentIds: [], ownerId: 'u2', owner: viewer };
+        jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(viewer as unknown as User);
+        jest.spyOn(prisma.block, 'findMany').mockResolvedValue([{ blockerId: 'user1', blockedId: 'teacher1' }] as never);
+        jest.spyOn(prisma.enrollment, 'findMany').mockResolvedValue([{ teacherId: 'teacher1' }] as never);
+        const findMany = jest.spyOn(prisma.post, 'findMany').mockResolvedValue([post] as unknown as Post[]);
+        jest.spyOn(prisma.post, 'count').mockResolvedValue(1); // để nhánh ưu tiên giảng viên (nếu còn) thật sự chạy
+
+        await service.getListPosts('valid_token', '0', '0', '0', '10');
+        expect(findMany).toHaveBeenCalled();
+
+        const owners = findMany.mock.calls.map(([args]) => JSON.stringify(args?.where?.ownerId));
+        expect(owners.some((o) => o.includes('"in"'))).toBe(false); // không có nhánh ưu tiên giảng viên
+        expect(owners.every((o) => o.includes('teacher1'))).toBe(true); // mọi truy vấn đều loại teacher1
+    });
+
     // Test Case 2: Sai mã phiên đăng nhập (Token invalid)
     it('[TC2] should throw ApiException (TOKEN_INVALID) when token is empty or wrong', async () => {
         jest.spyOn(prisma.user, 'findFirst').mockResolvedValue(null);
@@ -106,6 +123,20 @@ describe('PostsService - getListPosts', () => {
             expect((e as ApiException).code).toBe(ResponseCode.TOKEN_INVALID);
         }
     });
+
+    // BUG-09: khách không có token không được xem danh sách bài (kể cả bài nộp của học viên)
+    it.each([undefined, ''])(
+        '[BUG-09] token %p bị từ chối TOKEN_INVALID và không đọc bài viết',
+        async (token) => {
+            const findFirst = jest.spyOn(prisma.user, 'findFirst');
+            const findMany = jest.spyOn(prisma.post, 'findMany');
+
+            const call = () => service.getListPosts(token, '0', '0', '0', '10');
+            await expect(call()).rejects.toMatchObject({ code: ResponseCode.TOKEN_INVALID });
+            expect(findFirst).not.toHaveBeenCalled();
+            expect(findMany).not.toHaveBeenCalled();
+        },
+    );
 
     // Test Case 3: Không còn bài viết nào
     it('[TC3] should throw ApiException (NO_DATA) when no posts found', async () => {

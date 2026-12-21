@@ -44,7 +44,7 @@ export async function validateVideo(file: File, readDuration = readVideoDuration
     try {
         const seconds = await readDuration(file);
         if (!Number.isFinite(seconds) || seconds <= 0) return unreadable;
-        return seconds < MIN_VIDEO_SECONDS ? `Video phải dài ít nhất ${MIN_VIDEO_SECONDS} giây.` : '';
+        return seconds < MIN_VIDEO_SECONDS ? `Video cần dài ít nhất ${MIN_VIDEO_SECONDS} giây.` : '';
     } catch {
         return unreadable;
     }

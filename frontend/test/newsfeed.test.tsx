@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../src/App';
@@ -14,7 +15,7 @@ const exercise = {
     id: 'exercise-1',
     described: 'Bài mẫu hai góc',
     author: { id: gv.userId, username: gv.username, role: gv.role },
-    video: [{ url: '/left.mp4' }, { url: '/right.mp4' }],
+    video: [{ url: '/left.mp4', side: 'left' }, { url: '/right.mp4', side: 'right' }],
 };
 const submission = {
     id: 'submission-1',
@@ -77,6 +78,37 @@ describe('luồng Bảng tin và nộp bài', () => {
 
         expect(await screen.findByText(submission.described)).toBeTruthy();
         expect(calls.find((call) => call.path === 'check_new_item')?.body).toEqual({ last_id: exercise.id, category_id: '' });
+    });
+
+    it.each([
+        ['left', 'Video góc trái', 'Video góc phải'],
+        ['right', 'Video góc phải', 'Video góc trái'],
+    ] as const)('bài mẫu chỉ có góc %s: chỉ nộp góc đó, góc kia bị khóa', async (side, usable, locked) => {
+        vi.spyOn(videoCheck, 'validateVideo').mockResolvedValue('');
+        vi.stubGlobal('URL', class extends URL {
+            static createObjectURL() { return 'blob:preview'; }
+            static revokeObjectURL() {}
+        });
+        const oneAngle = { ...exercise, described: 'Bài mẫu một góc', video: [{ url: `/${side}.mp4`, side }] };
+        mockApi(({ path }) => {
+            if (path === 'get_post') return { data: oneAngle };
+            if (path === 'get_user_info') return { data: { id: gv.userId, username: gv.username, role: 'GV', isRelated: '1' } };
+            return { code: '9994' };
+        });
+        setSession(hv);
+        open(`/posts/${exercise.id}`);
+
+        fireEvent.click(await screen.findByRole('button', { name: 'Nộp bài' }));
+        screen.getByRole('dialog', { hidden: true }).setAttribute('open', '');
+        expect(screen.getByLabelText(locked, { selector: 'input' })).toHaveProperty('disabled', true);
+        expect(screen.getByText('Bài mẫu không có góc này, để trống')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Đổi góc trái và phải' })).toBeNull();
+        const send = screen.getByRole('button', { name: 'Gửi bài nộp' });
+        expect(send).toHaveProperty('disabled', true);
+
+        fireEvent.change(screen.getByLabelText(usable, { selector: 'input' }), { target: { files: [new File(['v'], 'mot-goc.mp4', { type: 'video/mp4' })] } });
+        await screen.findByText('mot-goc.mp4');
+        expect(send).toHaveProperty('disabled', false);
     });
 
     it('hiện tiến độ, gửi hai góc đã đổi và đọc đúng kết quả sau một trang bình luận', async () => {
@@ -307,13 +339,17 @@ describe('báo cáo, kết quả và dữ liệu đã lưu', () => {
     it('lưu bình luận mới, lọc điểm SystemBot và xóa khi chặn', async () => {
         const comment = { id: 'c1', comment: 'Cảm ơn thầy', poster: { id: hv.userId, name: 'An', avatar: '' } };
         let online = true;
+        let savedComment = false;
         mockApi((call) => {
             if (call.path === 'get_post') return { data: submission };
             if (call.path === 'get_comment') {
                 if (!online) throw new TypeError('offline');
-                return { data: { data: [grade] } };
+                return { data: { data: savedComment ? [comment, grade] : [grade] } };
             }
-            if (call.path === 'set_comment') return { data: { data: [comment, grade] } };
+            if (call.path === 'set_comment') {
+                savedComment = true;
+                return { data: { data: [comment, grade] } };
+            }
             if (call.path === 'set_block') return {};
             return { code: '9994' };
         });
@@ -336,6 +372,28 @@ describe('báo cáo, kết quả và dữ liệu đã lưu', () => {
         expect(readCache(keys.comments)).toBeUndefined();
         expect(readCache(keys.grade)).toBeUndefined();
         expect(readCache(keys.detail)).toBeUndefined();
+    });
+
+    it('tìm kiếm (kể cả #hashtag) chỉ gửi một request dù effect chạy hai lần như StrictMode ở bản dev', async () => {
+        const calls = mockApi((call) => {
+            if (call.path === 'search') return { data: { posts: [], users: [] } };
+            if (call.path === 'get_saved_search') return { data: [{ id: '1', keyword: 'múa' }] };
+            return { code: '9994' };
+        });
+        setSession(hv);
+        const strict = (path: string) =>
+            render(<StrictMode><MemoryRouter initialEntries={[path]}><AppRoutes /></MemoryRouter></StrictMode>);
+
+        strict('/search');
+        await screen.findByText('múa');
+        expect(calls.filter((c) => c.path === 'get_saved_search')).toHaveLength(1);
+        cleanup();
+
+        strict('/search?q=%23yoga');
+        await screen.findByText(/Không tìm thấy kết quả/);
+        expect(calls.filter((c) => c.path === 'search').map((c) => c.body?.keyword)).toEqual(['#yoga']);
+        fireEvent.click(screen.getByRole('button', { name: 'Làm mới' }));
+        await waitFor(() => expect(calls.filter((c) => c.path === 'search')).toHaveLength(2));
     });
 
     it('không làm hiện lại từ khóa vừa xóa khi tải lại lịch sử bị mất mạng', async () => {

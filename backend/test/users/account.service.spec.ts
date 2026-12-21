@@ -5,6 +5,7 @@ import { UserRole, UserStatus } from '../../src/enums/users.enum.ts';
 import { User } from '@prisma/client';
 import { ApiException } from '../../src/common/exceptions/api.exception.ts';
 import { ResponseCode } from '../../src/enums/response-code.enum.ts';
+import { verifyPassword } from '../../src/common/password.ts';
 
 const mockUser: User = {
     id: 'user-id-123',
@@ -18,6 +19,7 @@ const mockUser: User = {
     token: 'token123',
     height: null,
     status: UserStatus.ACTIVE,
+    verified: true,
     online: false,
     createdAt: new Date('2026-01-01'),
     updatedAt: new Date('2026-01-01'),
@@ -54,9 +56,13 @@ describe('AccountService', () => {
 
             expect(prisma.user.update).toHaveBeenCalledWith({
                 where: { id: mockUser.id },
-                data: { password: 'newpass2' },
+                data: { password: expect.stringMatching(/^scrypt\$/), token: expect.any(String) },
             });
-            expect(result).toEqual({});
+            const data = prisma.user.update.mock.calls[0][0].data as { password: string; token: string };
+            expect(verifyPassword('newpass2', data.password)).toBe(true);
+            // Token cũ bị thay: người đang giữ token cũ không dùng tiếp được (BUG-08)
+            expect(data.token).not.toBe(mockUser.token);
+            expect(result).toEqual({ token: data.token });
         });
 
         it('TC5: should throw error when old password is incorrect', async () => {

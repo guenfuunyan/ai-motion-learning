@@ -11,7 +11,7 @@ import {
 import {
     startRealtimeManager,
     subscribeRealtimeEvent,
-    type RealtimeEvent,
+    type RealtimeArgs,
 } from '../src/features/realtime';
 
 import {
@@ -27,13 +27,13 @@ function createMockConnection() {
     const connections: {
         session: Session;
         disconnect: ReturnType<typeof vi.fn>;
-        emit: (event: RealtimeEvent) => void;
+        emit: (...args: RealtimeArgs) => void;
     }[] = [];
 
     const factory = vi.fn(
         (
             session: Session,
-            onEvent: (event: RealtimeEvent) => void,
+            onEvent: (...args: RealtimeArgs) => void,
         ) => {
             const connection = {
                 session,

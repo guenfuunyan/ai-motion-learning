@@ -6,8 +6,9 @@ import {
 
 import {
     emitRealtimeEvent,
-    type RealtimeEvent,
+    type RealtimeArgs,
 } from './events';
+import { invalidateInteractionCache, invalidateReconnectCache, resetInteractionRevisions } from '../../shared/posts/cache';
 
 export interface RealtimeConnection {
     disconnect(): void;
@@ -15,7 +16,7 @@ export interface RealtimeConnection {
 
 export type RealtimeConnectionFactory = (
     session: Session,
-    onEvent: (event: RealtimeEvent) => void,
+    onEvent: (...args: RealtimeArgs) => void,
 ) => RealtimeConnection;
 
 /**
@@ -45,6 +46,7 @@ export function startRealtimeManager(
         if (stopped) return;
 
         if (!session) {
+            resetInteractionRevisions();
             disconnect();
             return;
         }
@@ -60,16 +62,18 @@ export function startRealtimeManager(
         }
 
         // Dong ket noi cua phien cu.
+        resetInteractionRevisions();
         disconnect();
 
         const currentGeneration = generation;
+        let interrupted = false;
 
         try {
             activeSession = session;
 
             connection = createConnection(
                 session,
-                (event) => {
+                (...args) => {
                     if (
                         stopped ||
                         generation !== currentGeneration
@@ -77,7 +81,18 @@ export function startRealtimeManager(
                         return;
                     }
 
-                    emitRealtimeEvent(event);
+                    if (args[0] === 'post_updated') {
+                        invalidateInteractionCache(session.userId, args[1]);
+                    }
+                    if (args[0] === 'disconnected') interrupted = true;
+                    if (args[0] === 'connected' && interrupted) {
+                        interrupted = false;
+                        invalidateReconnectCache(session.userId);
+                        emitRealtimeEvent('connected');
+                        emitRealtimeEvent('reconnected');
+                        return;
+                    }
+                    emitRealtimeEvent(...args);
                 },
             );
         } catch {

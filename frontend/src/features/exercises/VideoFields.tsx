@@ -7,6 +7,19 @@ import './exercises.css';
 type Side = 'left' | 'right';
 const SIDES: Side[] = ['left', 'right'];
 const LABEL = { left: 'Video góc trái', right: 'Video góc phải' };
+const NAME = { left: 'trái', right: 'phải' };
+
+type PostVideo = { url: string; side?: Side };
+
+/** Các góc bài mẫu có, nếu server cho biết; không biết thì undefined (khi đó chỉ cần ít nhất một video). */
+export function videoSides(videos: PostVideo[]): Side[] | undefined {
+    return videos.length > 0 && videos.every((video) => video.side) ? videos.map((video) => video.side as Side) : undefined;
+}
+
+/** Video hiện có theo góc. Server cũ không báo góc thì theo thứ tự: trái rồi phải. */
+export function videosBySide(videos: PostVideo[]): Partial<Record<Side, string>> {
+    return Object.fromEntries(videos.map((video, index) => [video.side ?? SIDES[index], video.url]));
+}
 
 interface Selection {
     file?: File;
@@ -14,7 +27,8 @@ interface Selection {
     checking?: boolean;
 }
 
-export function useVideoSelection(onChange: () => void) {
+/** `sides`: chỉ các góc này được chọn video, và phải chọn đủ. Bỏ trống = góc nào cũng được, cần ít nhất một. */
+export function useVideoSelection(onChange: () => void, sides?: Side[]) {
     const [slots, setSlots] = useState<Record<Side, Selection>>({ left: {}, right: {} });
     const revisions = useRef({ left: 0, right: 0 });
 
@@ -36,7 +50,8 @@ export function useVideoSelection(onChange: () => void) {
         slots, pick, swap,
         left: slots.left.file,
         right: slots.right.file,
-        complete: Boolean(slots.left.file && slots.right.file),
+        sides,
+        ready: sides ? sides.every((side) => slots[side].file) : Boolean(slots.left.file || slots.right.file),
         checking: Boolean(slots.left.checking || slots.right.checking),
         invalid: Boolean(slots.left.error || slots.right.error),
     };
@@ -56,28 +71,37 @@ function SelectedVideo({ file, label }: { file: File; label: string }) {
 export function VideoFields({ selection, legend, currentVideos, disabled }: {
     selection: ReturnType<typeof useVideoSelection>;
     legend: string;
-    currentVideos?: string[];
+    currentVideos?: Partial<Record<Side, string>>;
     disabled: boolean;
 }) {
     const id = useId();
-    const { slots, pick, swap, left, right, checking, invalid } = selection;
+    const { slots, pick, swap, left, right, checking, invalid, sides } = selection;
+    const allowed = (side: Side) => !sides || sides.includes(side);
+    const missing = sides && !checking && !invalid && !currentVideos ? sides.filter((side) => !slots[side].file) : [];
+    const hint = currentVideos
+        ? 'Giữ video cũ ở góc bạn không thay.'
+        : sides?.length === 2
+          ? 'Bài mẫu có hai góc: cần nộp đủ video góc trái và góc phải.'
+          : sides
+            ? `Bài mẫu chỉ có góc ${NAME[sides[0]]}: chỉ nộp video góc ${NAME[sides[0]]}, góc còn lại để trống.`
+            : 'Cần ít nhất một video, góc trái hoặc góc phải; có thể thêm cả hai.';
 
     return (
         <fieldset className="field angle-picker" disabled={disabled}>
             <legend>{legend}</legend>
             <p className="field-hint">
-                {currentVideos ? 'Giữ video cũ ở góc bạn không thay.' : 'Cần đủ hai góc trái và phải.'}
+                {hint}
                 {' '}Mỗi video dài ít nhất {MIN_VIDEO_SECONDS} giây, tối đa {MAX_VIDEO_MB} MB.
             </p>
             <div className="stage stage-two video-inputs">
-                {SIDES.map((side, index) => {
+                {SIDES.map((side) => {
                     const { file, error, checking: pending } = slots[side];
                     const inputId = `${id}-${side}`;
                     return (
                         <div className="stage-half video-input" key={side}>
                             {file
                                 ? <SelectedVideo file={file} label={LABEL[side]} />
-                                : currentVideos?.[index] && <video src={currentVideos[index]} controls playsInline preload="metadata" aria-label={LABEL[side]} />}
+                                : currentVideos?.[side] && <video src={currentVideos[side]} controls playsInline preload="metadata" aria-label={LABEL[side]} />}
                             <div className="video-input-controls">
                                 <label className="file-pick" htmlFor={inputId}>
                                     <span className="btn btn-secondary">
@@ -88,6 +112,7 @@ export function VideoFields({ selection, legend, currentVideos, disabled }: {
                                         type="file"
                                         name={`${side}_video`}
                                         accept="video/*"
+                                        disabled={!allowed(side)}
                                         aria-describedby={`${inputId}-status`}
                                         aria-invalid={Boolean(error)}
                                         onChange={(event) => {
@@ -98,17 +123,17 @@ export function VideoFields({ selection, legend, currentVideos, disabled }: {
                                     />
                                 </label>
                                 <span className={error ? 'angle-error' : 'angle-file'} id={`${inputId}-status`} role={error ? 'alert' : 'status'}>
-                                    {error || (pending ? 'Đang kiểm tra video…' : file?.name ?? (currentVideos?.[index] ? 'Đang giữ video cũ' : 'Chưa chọn video'))}
+                                    {error || (pending ? 'Đang kiểm tra video…' : file?.name ?? (!allowed(side) ? 'Bài mẫu không có góc này, để trống' : currentVideos?.[side] ? 'Đang giữ video cũ' : 'Chưa chọn video'))}
                                 </span>
                             </div>
                         </div>
                     );
                 })}
             </div>
-            {!currentVideos && !checking && !invalid && Boolean(left) !== Boolean(right) && (
-                <p role="status">Còn thiếu video góc {left ? 'phải' : 'trái'}.</p>
+            {missing.length > 0 && missing.length < sides!.length && (
+                <p role="status">Còn thiếu video góc {missing.map((side) => NAME[side]).join(' và ')}.</p>
             )}
-            {(left || right) && (
+            {(left || right) && (!sides || sides.length === 2) && (
                 <AppButton variant="secondary" disabled={disabled || checking || invalid} onClick={swap}>
                     <ArrowsLeftRightIcon size={18} aria-hidden /> Đổi góc trái và phải
                 </AppButton>

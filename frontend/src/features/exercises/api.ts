@@ -26,9 +26,9 @@ export function uploadErrorMessage(e: unknown) {
     return errorMessage(e);
 }
 
-/** add_post bắt buộc ĐỦ HAI video (trái và phải). */
+/** add_post cần ít nhất một video (trái hoặc phải); đề cho phép chỉ một video. */
 export async function createExercise(input: ExerciseInput, onUploadProgress?: (percent: number) => void): Promise<void> {
-    if (!input.left || !input.right) throw new Error('Cần đủ video góc trái và góc phải.');
+    if (!input.left && !input.right) throw new Error('Cần ít nhất một video, góc trái hoặc góc phải.');
     await apiRequest('add_post', {
         multipart: true,
         onUploadProgress,
@@ -56,8 +56,8 @@ export async function updateExercise(id: string, input: ExerciseInput, onUploadP
 export async function submitExercise(
     exerciseId: string,
     teacherId: string,
-    left: File,
-    right: File,
+    left: File | undefined,
+    right: File | undefined,
     onUploadProgress?: (percent: number) => void,
 ): Promise<string | undefined> {
     const data = await apiRequest<{ post_id?: string; id?: string }>('add_post', {

@@ -14,7 +14,7 @@ export interface Session {
     needsProfile: boolean;
 }
 
-export type EndReason = 'logout' | 'expired' | 'locked';
+export type EndReason = 'logout' | 'expired' | 'locked' | 'elsewhere';
 
 const KEY = 'aml.session';
 type Listener = (session: Session | null) => void;
@@ -31,13 +31,16 @@ function load(): Session | null {
 
 let current: Session | null = load();
 let endReason: EndReason | null = null;
+let revision = 0;
 
 function publish(next: Session | null) {
+    if (current?.userId !== next?.userId || current?.token !== next?.token) revision++;
     current = next;
     listeners.forEach((l) => l(next));
 }
 
 export const getSession = () => current;
+export const getSessionRevision = () => revision;
 export const getEndReason = () => endReason;
 
 export function setSession(session: Session) {
@@ -72,6 +75,10 @@ export const useSession = () => useSyncExternalStore(subscribeSession, getSessio
 // Đăng xuất/đăng nhập ở tab khác
 if (typeof window !== 'undefined') {
     window.addEventListener('storage', (e) => {
-        if (e.key === KEY || e.key === null) publish(load());
+        if (e.key === KEY || e.key === null) {
+            const next = load();
+            if (current?.userId !== next?.userId || current?.token !== next?.token) clearCache();
+            publish(next);
+        }
     });
 }

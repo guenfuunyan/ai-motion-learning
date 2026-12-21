@@ -6,7 +6,7 @@ import { AppButton, ErrorBanner } from '../../shared/ui';
 import { textLength } from '../interactions/CommentInput';
 import { createExercise, updateExercise, uploadErrorMessage } from './api';
 import { UploadProgress } from './UploadProgress';
-import { VideoFields, useVideoSelection } from './VideoFields';
+import { VideoFields, useVideoSelection, videoSides, videosBySide } from './VideoFields';
 import { DESCRIBED_MAX } from './videoCheck';
 
 interface Props extends ExerciseFormProps {
@@ -20,14 +20,16 @@ export function ExerciseForm({ exercise, onDone, onCancel, embedded, onBusyChang
     const [busy, setBusy] = useState(false);
     const [percent, setPercent] = useState<number | null>(null);
     const [error, setError] = useState('');
-    const videos = useVideoSelection(() => setError(''));
+    const submission = Boolean(exercise?.exerciseId); // bài nộp của HV, sửa bằng cùng form với bài mẫu
+    // Bài nộp chỉ đổi video ở các góc nó đang có (bằng góc của bài mẫu).
+    const videos = useVideoSelection(() => setError(''), submission && exercise ? videoSides(exercise.videos) : undefined);
     const length = textLength(described);
 
     async function submit(event: FormEvent) {
         event.preventDefault();
         if (busy || videos.checking || videos.invalid) return;
         if (length > DESCRIBED_MAX) return setError(`Nội dung tối đa ${DESCRIBED_MAX} ký tự.`);
-        if (!exercise && !videos.complete) return;
+        if (!exercise && !videos.ready) return;
         setBusy(true);
         onBusyChange?.(true);
         setPercent(null);
@@ -48,7 +50,7 @@ export function ExerciseForm({ exercise, onDone, onCancel, embedded, onBusyChang
 
     return (
         <form className={embedded ? 'exercise-form' : 'card exercise-form'} onSubmit={submit}>
-            {!embedded && <h2>{exercise ? 'Sửa bài tập' : 'Tạo bài tập'}</h2>}
+            {!embedded && <h2>{exercise ? (submission ? 'Sửa bài nộp' : 'Sửa bài tập') : 'Tạo bài tập'}</h2>}
             <div className="field">
                 <div className="label-row">
                     <label htmlFor={id}>Mô tả động tác</label>
@@ -56,12 +58,13 @@ export function ExerciseForm({ exercise, onDone, onCancel, embedded, onBusyChang
                 </div>
                 <textarea id={id} name="described" rows={3} value={described} disabled={busy} onChange={(event) => setDescribed(event.target.value)} />
             </div>
-            <VideoFields selection={videos} legend="Video bài mẫu" currentVideos={exercise?.videos.map((video) => video.url)} disabled={busy} />
+            <VideoFields selection={videos} legend={submission ? 'Video bài nộp' : 'Video bài mẫu'} currentVideos={exercise && videosBySide(exercise.videos)} disabled={busy} />
             {busy && (videos.left || videos.right) && <UploadProgress percent={percent} />}
+            {submission && <small>Đổi video thì bài nộp sẽ được chấm lại.</small>}
             <ErrorBanner message={error} />
             <div className="row end">
                 <AppButton variant="secondary" disabled={busy} onClick={onCancel}>Hủy</AppButton>
-                <AppButton type="submit" loading={busy} disabled={videos.checking || videos.invalid || (!exercise && !videos.complete)}>
+                <AppButton type="submit" loading={busy} disabled={videos.checking || videos.invalid || (!exercise && !videos.ready)}>
                     {busy ? 'Đang gửi…' : exercise ? 'Lưu thay đổi' : 'Đăng bài tập'}
                 </AppButton>
             </div>

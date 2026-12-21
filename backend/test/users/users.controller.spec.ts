@@ -8,6 +8,7 @@ import { MediaService } from '../../src/posts/media.service.ts';
 import { CreateUserDto, GetUserInfoDto } from '../../src/users/users.dto.ts';
 import { UserRole, UserStatus } from '../../src/enums/users.enum.ts';
 import { TokenGuard } from '../../src/common/guards/token.guard.ts';
+import { AdminGuard } from '../../src/common/guards/admin.guard.ts';
 import { User } from '@prisma/client';
 
 describe('UsersController', () => {
@@ -37,7 +38,13 @@ describe('UsersController', () => {
                     },
                 },
             ],
-        }).compile();
+        })
+            // Quyền truy cập /users được test riêng trong users.access-control.spec.ts.
+            .overrideGuard(TokenGuard)
+            .useValue({ canActivate: () => true })
+            .overrideGuard(AdminGuard)
+            .useValue({ canActivate: () => true })
+            .compile();
 
         controller = module.get<UsersController>(UsersController);
         service = module.get<UsersService>(UsersService);
@@ -71,6 +78,7 @@ describe('UsersController', () => {
 describe('UserInfoController', () => {
     let controller: UserInfoController;
     let profileService: ProfileService;
+    let mediaService: MediaService;
 
     const mockUser = { id: 'user-1' } as User;
     const mockProfile = { id: 'user-1', username: 'test' };
@@ -84,6 +92,7 @@ describe('UserInfoController', () => {
                     useValue: {
                         getUserInfo: jest.fn().mockResolvedValue(mockProfile),
                         setUserInfo: jest.fn(),
+                        authenticateProfileUpdate: jest.fn(),
                     },
                 },
                 {
@@ -114,10 +123,19 @@ describe('UserInfoController', () => {
 
         controller = module.get<UserInfoController>(UserInfoController);
         profileService = module.get<ProfileService>(ProfileService);
+        mediaService = module.get<MediaService>(MediaService);
     });
 
     it('should be defined', () => {
         expect(controller).toBeDefined();
+    });
+
+    it('does not upload a profile image if authentication fails', async () => {
+        jest.spyOn(profileService, 'authenticateProfileUpdate').mockRejectedValue(new Error('Not authorized'));
+        await expect(controller.setUserInfo({ token: 'fixture' }, { avatar: [{} as Express.Multer.File] }))
+            .rejects.toThrow('Not authorized');
+        expect(mediaService.uploadImage).not.toHaveBeenCalled();
+        expect(profileService.setUserInfo).not.toHaveBeenCalled();
     });
 
     describe('getUserInfo', () => {

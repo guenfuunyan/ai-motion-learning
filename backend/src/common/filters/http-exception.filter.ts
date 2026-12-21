@@ -38,7 +38,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
             let msg = exceptionResponse.message || 'Bad Request';
 
             if (Array.isArray(msg)) {
-                msg = msg[0];
+                // Thiếu field thì mọi validator của field đó cùng báo lỗi; chọn câu "không được để trống"
+                // thay vì câu đầu tiên (thường là câu về định dạng, sai ngữ cảnh).
+                msg = msg.find((m) => m.includes('trống')) ?? msg[0];
             }
             code = ResponseCode.INVALID_PARAMETER_VALUE;
 

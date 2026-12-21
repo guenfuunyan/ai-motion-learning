@@ -38,6 +38,16 @@ Mở Terminal tại thư mục realtime-test:
 
 Sử dụng package-lock.json để cài đặt dependencies theo phiên bản đã được lưu.
 
+## Client xác nhận token
+
+`verified-client.cjs` sử dụng `auth.token` và đợi sự kiện `authenticated` từ Backend trước khi báo PASS. Trên PowerShell, có thể nhập token demo qua lời nhắc ẩn và chạy client:
+
+    $env:BE2_SOCKET_TOKEN = [System.Net.NetworkCredential]::new('', (Read-Host 'Demo token' -AsSecureString)).Password
+    node verified-client.cjs
+    Remove-Item Env:BE2_SOCKET_TOKEN
+
+Client chỉ ghi trạng thái, socket ID và tên sự kiện. Frontend chuyển event authenticated thành connected nội bộ. `index.js` là công cụ lịch sử dùng query token và báo transport connect; giữ local, không bàn giao.
+
 ## 6. Điều kiện kiểm thử
 
 - Backend local đang hoạt động tại cổng 3000.

@@ -60,6 +60,15 @@ export class BlockService {
                     blockedId: targetUserId,
                 },
             });
+            // Chặn giữa GV và HV: HV không còn là người học của khóa đó (và bỏ luôn yêu cầu đang chờ).
+            if (currentUser.role !== targetUser.role) {
+                const [teacherId, studentId] =
+                    currentUser.role === 'GV'
+                        ? [currentUser.id, targetUserId]
+                        : [targetUserId, currentUser.id];
+                await this.prisma.enrollment.deleteMany({ where: { teacherId, studentId } });
+                await this.prisma.enrollmentRequest.deleteMany({ where: { teacherId, studentId } });
+            }
         } else {
             if (!existingBlock) {
                 throw new ApiException(

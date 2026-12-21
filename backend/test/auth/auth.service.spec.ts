@@ -6,6 +6,7 @@ import { VerificationService } from '../../src/auth/verification.service.ts';
 import { ResponseCode } from '../../src/enums/response-code.enum.ts';
 import { UserStatus, UserRole } from '@prisma/client';
 import { ApiException } from '../../src/common/exceptions/api.exception.ts';
+import { EventsGateway } from '../../src/events/events.gateway.ts';
 
 const mockUser = {
     id: 'user-1',
@@ -19,6 +20,7 @@ const mockUser = {
     token: 'mock-token',
     height: null,
     status: UserStatus.ACTIVE,
+    verified: true,
     online: false,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -28,6 +30,7 @@ describe('AuthService', () => {
     let service: AuthService;
     let usersService: jest.Mocked<UsersService>;
     let verificationService: jest.Mocked<VerificationService>;
+    const eventsGateway = { notifyLoggedInElsewhere: jest.fn() };
 
     beforeEach(async () => {
         const module: TestingModule = await Test.createTestingModule({
@@ -39,10 +42,12 @@ describe('AuthService', () => {
                         findByPhonenumber: jest.fn(),
                         findByToken: jest.fn(),
                         updateToken: jest.fn(),
+                        markVerified: jest.fn(),
                         create: jest.fn(),
                         update: jest.fn(),
                     },
                 },
+                { provide: EventsGateway, useValue: eventsGateway },
                 {
                     provide: TokenService,
                     useValue: {
@@ -110,8 +115,26 @@ describe('AuthService', () => {
                 uuid: 'uuid-123',
             });
             expect(result).toEqual({ verifyCode: '123456' });
+            // Tài khoản mới ở trạng thái chưa xác minh
             // eslint-disable-next-line @typescript-eslint/unbound-method
-            expect(usersService.create).toHaveBeenCalled();
+            expect(usersService.create).toHaveBeenCalledWith(expect.anything(), { verified: false });
+        });
+
+        it('hides the verify code when EXPOSE_VERIFY_CODE=false', async () => {
+            usersService.findByPhonenumber.mockResolvedValue(null);
+            verificationService.generateAndStoreCode.mockResolvedValue('123456');
+            process.env.EXPOSE_VERIFY_CODE = 'false';
+            try {
+                const result = await service.signup({
+                    phonenumber: '0901234567',
+                    password: 'password123',
+                    role: UserRole.HV,
+                    uuid: 'uuid-123',
+                });
+                expect(result).toEqual({});
+            } finally {
+                delete process.env.EXPOSE_VERIFY_CODE;
+            }
         });
     });
 
@@ -183,6 +206,36 @@ describe('AuthService', () => {
             });
             // eslint-disable-next-line @typescript-eslint/unbound-method
             expect(usersService.updateToken).toHaveBeenCalledWith(mockUser.id, 'mock-token', true);
+        });
+
+        it('đăng nhập khi tài khoản đang có phiên ở máy khác → báo máy cũ qua socket với token mới', async () => {
+            eventsGateway.notifyLoggedInElsewhere.mockClear();
+            usersService.findByPhonenumber.mockResolvedValue({ ...mockUser, token: 'old-token' });
+            await service.login({ phonenumber: '0901234567', password: 'password123', devtoken: 'dev-tok' });
+            expect(eventsGateway.notifyLoggedInElsewhere).toHaveBeenCalledWith(mockUser.id, 'mock-token');
+        });
+
+        it('đăng nhập lần đầu (chưa có phiên) → không báo gì', async () => {
+            eventsGateway.notifyLoggedInElsewhere.mockClear();
+            usersService.findByPhonenumber.mockResolvedValue({ ...mockUser, token: null });
+            await service.login({ phonenumber: '0901234567', password: 'password123', devtoken: 'dev-tok' });
+            expect(eventsGateway.notifyLoggedInElsewhere).not.toHaveBeenCalled();
+        });
+
+        it('rejects an unverified account with USER_NOT_VALIDATED and issues no token', async () => {
+            usersService.findByPhonenumber.mockResolvedValue({ ...mockUser, verified: false });
+            await expect(
+                service.login({ phonenumber: '0901234567', password: 'password123', devtoken: 'dev-tok' }),
+            ).rejects.toMatchObject({ code: ResponseCode.USER_NOT_VALIDATED });
+            // eslint-disable-next-line @typescript-eslint/unbound-method
+            expect(usersService.updateToken).not.toHaveBeenCalled();
+        });
+
+        it('does not reveal that an account is unverified when the password is wrong', async () => {
+            usersService.findByPhonenumber.mockResolvedValue({ ...mockUser, verified: false });
+            await expect(
+                service.login({ phonenumber: '0901234567', password: 'wrong-pass', devtoken: 'dev-tok' }),
+            ).rejects.toMatchObject({ code: ResponseCode.INVALID_PARAMETER_VALUE });
         });
     });
 
@@ -280,11 +333,20 @@ describe('AuthService', () => {
 
             expect(result).toEqual({ id: mockUser.id, token: 'mock-token' });
             // eslint-disable-next-line @typescript-eslint/unbound-method
+            expect(usersService.markVerified).toHaveBeenCalledWith(mockUser.id);
+            // eslint-disable-next-line @typescript-eslint/unbound-method
             expect(usersService.updateToken).toHaveBeenCalledWith(mockUser.id, 'mock-token');
         });
     });
 
     describe('changeInfoAfterSignup', () => {
+        it('rejects locked accounts before changing their profile', async () => {
+            usersService.findByToken.mockResolvedValue({ ...mockUser, status: UserStatus.LOCKED });
+            usersService.update.mockClear();
+            await expect(service.changeInfoAfterSignup({ token: 'fixture', username: 'new' }))
+                .rejects.toMatchObject({ code: ResponseCode.ACCOUNT_LOCKED });
+            expect(usersService.update).not.toHaveBeenCalled();
+        });
         it('should throw TOKEN_INVALID if token invalid', async () => {
             usersService.findByToken.mockResolvedValue(null);
             const call = () =>
@@ -337,5 +399,18 @@ describe('AuthService', () => {
                 avatar: 'new.jpg',
             });
         });
+    });
+
+    it('does not issue or verify a login token for the reserved SystemBot identity', async () => {
+        usersService.findByPhonenumber.mockResolvedValue({
+            ...mockUser,
+            id: '00000000-0000-0000-0000-000000000001',
+        });
+        await expect(service.login({ phonenumber: mockUser.phonenumber, password: mockUser.password, devtoken: 'dev-tok' }))
+            .rejects.toMatchObject({ code: ResponseCode.NOT_ACCESS });
+        await expect(service.getVerifyCode(mockUser.phonenumber))
+            .rejects.toMatchObject({ code: ResponseCode.NOT_ACCESS });
+        expect(usersService.updateToken).not.toHaveBeenCalled();
+        expect(verificationService.generateAndStoreCode).not.toHaveBeenCalled();
     });
 });
