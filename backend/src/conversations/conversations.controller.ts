@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import { Controller, Post, Body, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
 import { ConversationsService } from './conversations.service.ts';
 import {
@@ -15,6 +16,7 @@ import { ApiResponse } from '../common/dto/api-response.dto.ts';
 import { ResponseCode } from '../enums/response-code.enum.ts';
 import { ApiException } from '../common/exceptions/api.exception.ts';
 
+@ApiTags('conversations')
 @Controller()
 export class ConversationsController {
     constructor(private readonly conversationsService: ConversationsService) {}

@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import { Controller, Post, Body, UseGuards, HttpCode, HttpStatus } from '@nestjs/common';
 import { NotificationsService } from './notifications.service.ts';
 import { GetNotificationDto, SetReadNotificationDto } from './notifications.dto.ts';
@@ -8,6 +9,7 @@ import { ApiResponse } from '../common/dto/api-response.dto.ts';
 import { ResponseCode } from '../enums/response-code.enum.ts';
 import { ApiException } from '../common/exceptions/api.exception.ts';
 
+@ApiTags('notifications')
 @Controller()
 export class NotificationsController {
     constructor(private readonly notificationsService: NotificationsService) {}

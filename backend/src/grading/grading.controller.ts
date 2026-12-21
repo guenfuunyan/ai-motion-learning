@@ -1,3 +1,5 @@
+import { ApiTags } from '@nestjs/swagger';
+import { ApiMultipart } from '../common/swagger.ts';
 import {
     Body,
     Controller,
@@ -21,6 +23,7 @@ import { ApiResponse } from '../common/dto/api-response.dto.ts';
 
 const MB = 1024 * 1024;
 
+@ApiTags('grading')
 @Controller()
 export class GradingController {
     constructor(private readonly gradingService: GradingService) {}
@@ -45,6 +48,7 @@ export class GradingController {
 
     @Post('set_teacher_pose')
     @HttpCode(HttpStatus.OK)
+    @ApiMultipart(SetTeacherPoseDto, 'pose_file')
     @UseInterceptors(FileInterceptor('pose_file', { limits: { fileSize: 50 * MB } }))
     async setTeacherPose(
         @Body() body: SetTeacherPoseDto,
@@ -61,6 +65,7 @@ export class GradingController {
 
     @Post('submit_grading_result')
     @HttpCode(HttpStatus.OK)
+    @ApiMultipart(SubmitGradingResultDto, 'result_zip')
     @UseInterceptors(FileInterceptor('result_zip', { limits: { fileSize: 100 * MB } }))
     async submitGradingResult(
         @Body() body: SubmitGradingResultDto,

@@ -1,3 +1,5 @@
+import { ApiTags } from '@nestjs/swagger';
+import { ApiMultipart } from '../common/swagger.ts';
 import {
     Controller,
     Get,
@@ -48,6 +50,7 @@ function toPublicUser<T extends { password?: unknown; token?: unknown }>(
 
 // Quản trị người dùng: chỉ admin (phonenumber thuộc ADMIN_PHONES) đã đăng nhập.
 // Token ở body.token hoặc header Authorization: Bearer.
+@ApiTags('users-crud')
 @Controller('users')
 @UseGuards(TokenGuard, AdminGuard)
 export class UsersController {
@@ -86,6 +89,7 @@ export class UsersController {
     }
 }
 
+@ApiTags('users')
 @Controller()
 export class UserInfoController {
     constructor(
@@ -105,6 +109,7 @@ export class UserInfoController {
 
     @Post('set_user_info')
     @HttpCode(HttpStatus.OK)
+    @ApiMultipart(SetUserInfoDto, 'avatar', 'coverImage')
     @UseInterceptors(
         FileFieldsInterceptor([
             { name: 'avatar', maxCount: 1 },

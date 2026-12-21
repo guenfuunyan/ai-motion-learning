@@ -1,3 +1,5 @@
+import { ApiTags } from '@nestjs/swagger';
+import { ApiMultipart } from '../common/swagger.ts';
 import {
     Controller,
     Post,
@@ -36,6 +38,7 @@ import { TokenGuard } from '../common/guards/token.guard.ts';
 import { CurrentUser } from '../common/decorators/current-user.decorator.ts';
 import type { User } from '@prisma/client';
 
+@ApiTags('posts')
 @Controller()
 export class PostsController {
     constructor(
@@ -45,6 +48,7 @@ export class PostsController {
 
     @Post('add_post')
     @HttpCode(HttpStatus.OK)
+    @ApiMultipart(AddPostDto, 'left_video', 'right_video')
     @UseInterceptors(
         FileFieldsInterceptor([
             { name: 'left_video', maxCount: 1 },
@@ -81,6 +85,7 @@ export class PostsController {
 
     @Post('edit_post')
     @HttpCode(HttpStatus.OK)
+    @ApiMultipart(EditPostDto, 'left_video', 'right_video')
     @UseInterceptors(
         FileFieldsInterceptor([
             { name: 'left_video', maxCount: 1 },
