@@ -9,6 +9,14 @@ import { Readable, pipeline } from 'stream';
 export class MediaController {
     constructor(private readonly mediaService: MediaService) {}
 
+    private pipeBody(body: ReadableStream<Uint8Array>, res: Response): void {
+        const source = Readable.fromWeb(body as unknown as Parameters<typeof Readable.fromWeb>[0]);
+        // A cancelled HTTP response can still receive a late error from the upstream fetch.
+        // Keep an error listener for the lifetime of the source, including after pipeline cleanup.
+        source.on('error', () => undefined);
+        pipeline(source, res, () => undefined);
+    }
+
     @Get(':id/stream')
     async stream(
         @Param('id') id: string,
@@ -47,13 +55,7 @@ export class MediaController {
                 // Node 18 fetch body is a Web Stream, convert to Node Stream
                 // pipeline thay .pipe: trình duyệt hủy giữa chừng hoặc media server đóng kết nối
                 // thì lỗi được bắt ở đây, không làm sập cả backend (Unhandled 'error' event)
-                pipeline(
-                    Readable.fromWeb(
-                        response.body as unknown as Parameters<typeof Readable.fromWeb>[0],
-                    ),
-                    res,
-                    () => undefined,
-                );
+                this.pipeBody(response.body, res);
             } else {
                 res.status(HttpStatus.NOT_FOUND).send('Video not found');
             }
@@ -97,13 +99,7 @@ export class MediaController {
                 // Node 18 fetch body is a Web Stream, convert to Node Stream
                 // pipeline thay .pipe: trình duyệt hủy giữa chừng hoặc media server đóng kết nối
                 // thì lỗi được bắt ở đây, không làm sập cả backend (Unhandled 'error' event)
-                pipeline(
-                    Readable.fromWeb(
-                        response.body as unknown as Parameters<typeof Readable.fromWeb>[0],
-                    ),
-                    res,
-                    () => undefined,
-                );
+                this.pipeBody(response.body, res);
             } else {
                 res.status(HttpStatus.NOT_FOUND).send('Video not found');
             }

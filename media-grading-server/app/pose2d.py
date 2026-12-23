@@ -22,16 +22,22 @@ Calibrate ``POSE_SCORE_SCALE`` against teacher-reviewed examples before using it
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import os
+import tempfile
 import threading
 import warnings
+from zipfile import BadZipFile
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 ENGINE_NAME = "mediapipe-pose-dtw"
+_LOGGER = logging.getLogger("uvicorn.error")
+_CACHE_VERSION = "2"
 
 # MediaPipe BlazePose landmark indices.
 L_SHOULDER, R_SHOULDER = 11, 12
@@ -252,13 +258,19 @@ def extract_raw_features(video_path: str | Path) -> tuple[np.ndarray, int]:
 
 
 def _cache_file(video_path: Path) -> Path:
-    stat = video_path.stat()
-    model_stat = model_path().stat()
-    key = "|".join(
-        str(part)
-        for part in (video_path.name, stat.st_size, stat.st_mtime_ns, model_stat.st_size, _decode_settings(), "v1")
-    )
-    digest = hashlib.sha1(key.encode()).hexdigest()[:16]
+    import cv2
+
+    model = model_path()
+    if not model.is_file():
+        raise GradingConfigurationError(f"Pose model not found at {model}")
+    with video_path.open("rb") as video:
+        video_digest = hashlib.file_digest(video, "sha256").hexdigest()
+    with model.open("rb") as model_file:
+        model_digest = hashlib.file_digest(model_file, "sha256").hexdigest()
+    key = repr((video_path.name, video_digest, model_digest, _decode_settings(),
+                version("mediapipe"), cv2.__version__, np.__version__, FEATURE_NAMES,
+                MIN_VISIBILITY, _CACHE_VERSION))
+    digest = hashlib.sha256(key.encode()).hexdigest()[:24]
     data_dir = Path(os.getenv("MEDIA_DATA_DIR", "./data")).resolve()
     return data_dir / "pose-cache" / f"{video_path.stem}-{digest}.npz"
 
@@ -270,17 +282,35 @@ def load_features(video_path: str | Path) -> tuple[np.ndarray, int]:
     if cache.is_file():
         try:
             with np.load(cache, allow_pickle=False) as data:
-                return data["features"], int(data["sampled"])
-        except (OSError, ValueError, KeyError):
-            cache.unlink(missing_ok=True)
+                features = data["features"]
+                sampled = int(data["sampled"].item())
+                if (data["key"].item() != cache.name or features.shape != (sampled, FEATURE_COUNT)
+                        or not 0 < sampled <= _decode_settings()[2] or features.dtype.kind != "f"
+                        or np.isinf(features).any()):
+                    raise ValueError("Invalid pose cache")
+                _LOGGER.info("Pose cache hit: %s", path.name)
+                return features, sampled
+        except (OSError, ValueError, KeyError, EOFError, BadZipFile):
+            _LOGGER.warning("Invalid pose cache; recalculating: %s", path.name)
+    _LOGGER.info("Pose cache miss: %s", path.name)
     features, sampled = extract_raw_features(path)
+    if _cache_file(path) != cache:
+        raise PoseExtractionError("Video or pose model changed during extraction")
+    temporary = None
     try:
         cache.parent.mkdir(parents=True, exist_ok=True)
-        temporary = cache.with_suffix(".tmp.npz")
-        np.savez_compressed(temporary, features=features, sampled=sampled)
+        with tempfile.NamedTemporaryFile(dir=cache.parent, suffix=".npz", delete=False) as output:
+            temporary = Path(output.name)
+            np.savez_compressed(output, features=features, sampled=sampled, key=cache.name)
         temporary.replace(cache)
     except OSError:
         pass  # cache is an optimisation only
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
     return features, sampled
 
 

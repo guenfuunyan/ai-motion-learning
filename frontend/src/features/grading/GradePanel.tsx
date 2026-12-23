@@ -7,6 +7,7 @@ import { AppButton, ErrorBanner } from '../../shared/ui';
 import { getGrade, regradePost, type GradeResult } from './api';
 import { GradeDetails } from './GradeDetails';
 import { GradeReport } from './GradeReport';
+import { subscribeRealtimeEvent } from '../realtime';
 
 const POLL_INTERVAL = 12_000;
 const MAX_WAIT = 10 * 60_000;
@@ -19,7 +20,7 @@ function savedResult(key: string): GradeResult | undefined {
 }
 
 export function GradePanel({ postId, allowRegrade, cachedOnly }: { postId: string; allowRegrade: boolean; cachedOnly: boolean }) {
-    const { userId } = useSession()!;
+    const { userId, token } = useSession()!;
     const { grade } = postKeys(userId, postId);
     const [attempt, setAttempt] = useState<{ previousFailure?: string }>(() => {
         const saved = readCache<SavedGrade>(grade);
@@ -38,36 +39,68 @@ export function GradePanel({ postId, allowRegrade, cachedOnly }: { postId: strin
         const started = Date.now();
         let timer: ReturnType<typeof setTimeout>;
         const controller = new AbortController();
+        let inFlight = false;
+        let refreshRequested = false;
+        const active = () => !controller.signal.aborted && getSession()?.userId === userId && getSession()?.token === token;
+
+        function refresh() {
+            clearTimeout(timer);
+            if (!active()) return;
+            if (inFlight) {
+                refreshRequested = true;
+                return;
+            }
+            void poll();
+        }
 
         async function poll() {
+            inFlight = true;
+            let continuePolling = false;
             try {
                 const next = await getGrade(postId, attempt.previousFailure, controller.signal);
-                if (controller.signal.aborted || getSession()?.userId !== userId) return;
+                if (!active()) return;
                 setResult(next);
+                setError('');
                 // Liên kết tải có thể hết hạn hoặc chứa chữ ký, chỉ giữ điểm và sai lệch.
                 if (next.status === 'success') writeCache(grade, { score: next.score, detail: next.detail });
                 else if (next.status === 'failed' || !attempt.previousFailure) removeCache(grade);
-                if (next.status !== 'processing') return;
-                if (Date.now() - started >= MAX_WAIT) {
-                    setError('Chưa nhận được kết quả. Bạn có thể kiểm tra lại sau.');
-                    return;
-                }
-                timer = setTimeout(() => void poll(), POLL_INTERVAL);
+                continuePolling = next.status === 'processing';
             } catch (e) {
-                if (controller.signal.aborted || getSession()?.userId !== userId) return;
+                if (!active()) return;
                 if (accessLost(e)) invalidatePosts(userId, postId);
                 const saved = isNetworkError(e) ? savedResult(grade) : undefined;
                 if (saved) setResult(saved);
                 setError(saved ? `${errorMessage(e)} Đang xem kết quả đã lưu.` : errorMessage(e));
+                continuePolling = isNetworkError(e);
+            } finally {
+                inFlight = false;
+                if (active()) {
+                    if (refreshRequested) {
+                        refreshRequested = false;
+                        refresh();
+                    } else if (continuePolling) {
+                        if (Date.now() - started >= MAX_WAIT) {
+                            setError('Chưa nhận được kết quả. Bạn có thể kiểm tra lại sau.');
+                        } else {
+                            timer = setTimeout(refresh, POLL_INTERVAL);
+                        }
+                    }
+                }
             }
         }
 
-        void poll();
+        const unsubscribeUpdate = subscribeRealtimeEvent('post_updated', (update) => {
+            if (update.postId === postId && update.type === 'comment') refresh();
+        });
+        const unsubscribeReconnect = subscribeRealtimeEvent('reconnected', refresh);
+        refresh();
         return () => {
             controller.abort();
             clearTimeout(timer);
+            unsubscribeUpdate();
+            unsubscribeReconnect();
         };
-    }, [postId, attempt, cachedOnly, grade, userId]);
+    }, [postId, attempt, cachedOnly, grade, userId, token]);
 
     function checkAgain() {
         setError('');

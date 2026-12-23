@@ -41,11 +41,21 @@ curl -L -o models/pose_landmarker_full.task \
 2. `GET /health` trả `engine_ready: true` khi thư viện và model sẵn sàng.
 3. Mỗi cặp (video mẫu, video nộp) được lấy mẫu 10 khung hình/giây, trích 17 góc khớp (khuỷu, vai, hông, gối, độ nghiêng chi so với phương thẳng đứng, thân), làm mượt, cắt đoạn đứng yên ở đầu/cuối rồi so bằng DTW có dải Sakoe-Chiba. `raw_distance` là sai khác góc trung bình (độ) dọc đường DTW, **có trọng số theo mức chuyển động của từng góc** (độ lệch chuẩn theo thời gian ở video mẫu hoặc video nộp, góc nào ở cả hai video đều đứng yên chỉ còn 5% trọng số) để các khớp không động đậy không kéo điểm lên; `score = 100 * exp(-raw_distance / POSE_SCORE_SCALE)` (mặc định 15). Video giống hệt cho 100.
 4. Không nhận ra người trong video (chiếm < 30% khung hình) hoặc không đọc được file → job `failed` kèm lý do tiếng Anh ngắn, **không** có điểm giả.
-5. Kết quả trích xuất tư thế của từng video được cache ở `data/pose-cache/`, nên video mẫu của GV chỉ xử lý một lần.
+5. Kết quả trích xuất tư thế của từng video được cache ở `data/pose-cache/`. Khóa cache bao gồm nội dung video, model, phiên bản thư viện và thông số lấy mẫu. Cache cũ hoặc không hợp lệ sẽ được tính lại khi cần. Log `Pose cache hit` và `Pose cache miss` giúp nhận biết khi nào engine dùng lại dữ liệu.
 
 6. **Giải thích điểm.** Khi `grade_pair` được gọi với thư mục báo cáo (job nào cũng có), kết quả có thêm `job_output.report`: đường DTW được cắt thành 4 đoạn theo thời gian của học viên, điểm trừ `100 - score` chia cho từng đoạn theo tổng chi phí bước của đoạn đó (cộng lại đúng bằng tổng điểm trừ), mỗi đoạn nêu khung hình lệch nhất, tối đa 3 góc lệch ≥ 5° (giáo viên bao nhiêu độ, học viên bao nhiêu độ) và một ảnh `seg-N.jpg`: khung giáo viên bên trái, khung học viên bên phải, bộ xương MediaPipe 2D vẽ lên, xương lệch tô đỏ. Ảnh lấy bằng `GET /v1/jobs/<job-id>/report/seg-N.jpg` (cùng header xác thực). Bộ xương trong ảnh luôn do MediaPipe vẽ để minh họa (kể cả khi điểm tính bằng GVHMR; `report.skeleton_source = "mediapipe"`); điểm vẫn tính từ các góc của engine chấm. Lỗi khi dựng báo cáo chỉ làm mất `report` (có `report_error`), **không** làm job lỗi.
 
 Giới hạn đã biết: đây là so khớp chuyển động, không phán đoán "đúng/sai kỹ thuật"; hệ số `POSE_SCORE_SCALE` cần hiệu chỉnh bằng các ví dụ do giảng viên chấm. Trên bộ video của nhóm (66 clip), cùng một động tác bản đúng/sai lệch trung vị ~5-9° (trước khi có trọng số ~5-7°), hai động tác khác nhau ~25-32° (trước đây ~17-22°); trung vị 9/17 góc gần như đứng yên trong video mẫu. Chạy trên CPU, khoảng 3 giây/video.
+
+### Kiểm thử chấm điểm tự động từ website
+
+- Trong `.env` của Media Grading Server, chọn `GRADING_ENGINE=pose2d` và kiểm tra `/health` có `engine_ready=true`.
+- Trong `.env` của Backend, chọn `GRADING_MODE=server`, `POSE_GRADING_POLL_INTERVAL_MS=1000`, `POSE_GRADING_MAX_WAIT_MS=4200000`. Cấu hình `MEDIA_BASE_URL`, `MEDIA_API_SUBJECT` và `MEDIA_API_KEY` khớp với Media Server của máy đang chạy.
+- Khởi động Backend và Frontend. Sau khi học viên nộp bài, Backend tự chấm trong nền. Giao diện lấy kết quả qua Socket.IO `post_updated` sau khi lưu thành công và tiếp tục dùng polling khi realtime mất kết nối.
+- Giáo viên có thể chấm lại bài đang chờ hoặc thất bại. Yêu cầu đồng thời cho cùng bài đang chấm được bỏ qua; điểm đã hoàn thành được giữ lại. Các yêu cầu API Media Server cho cùng cặp video đang xử lý chia sẻ một job đang chạy.
+- Thành viên sử dụng phần mềm PC để chấm và gửi kết quả vẫn giữ `GRADING_MODE=client`. Các API client hiện hữu được giữ nguyên.
+
+Model, video, SQLite, cache Pose và báo cáo được tạo riêng trên từng máy. Các file `.env` và dữ liệu runtime không đưa vào Git.
 
 ## Engine GVHMR (tùy chọn, 3D)
 

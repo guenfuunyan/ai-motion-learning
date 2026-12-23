@@ -6,7 +6,7 @@ Chế độ chấm được chọn bằng biến môi trường `GRADING_MODE`:
 | Giá trị | Ý nghĩa |
 |---|---|
 | `client` (mặc định) | `add_post` của HV đặt `grading_status = PENDING` và gửi sự kiện socket `grading_task`. PC của nhóm chấm rồi gọi `submit_grading_result`. |
-| `server` | Như phiên bản cũ: `media-grading-server` (GVHMR) chấm nền, dùng làm phương án dự phòng khi demo. |
+| `server` | `media-grading-server` chấm nền bằng engine đang cấu hình (`pose2d` mặc định hoặc `gvhmr` tùy chọn). Xem hướng dẫn kiểm thử website trong `media-grading-server/README.md`. |
 
 Tất cả API đều là `POST /it4788/<tên>`, xác thực bằng `token` trong body, trả về `{code, message, data}` như các API khác.
 

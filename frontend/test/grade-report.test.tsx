@@ -1,7 +1,10 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { getGradingReport } from '../src/features/grading/api';
 import { GradeReport } from '../src/features/grading/GradeReport';
+import { GradePanel } from '../src/features/grading/GradePanel';
+import { emitRealtimeEvent } from '../src/features/realtime';
+import { SYSTEM_BOT_ID } from '../src/config';
 import { clearSession, setSession } from '../src/shared/session/session';
 import { hv, mockApi } from './setup';
 
@@ -80,5 +83,39 @@ describe('báo cáo giải thích điểm', () => {
         mockApi(() => ({ data: { ...report, sides: [{ ...report.sides[0], report: { ...report.sides[0].report, segments: [segment(1, { image_url: 'javascript:alert(1)' })] } }] } }));
         const result = await getGradingReport('p');
         expect(result?.sides[0].report.segments[0].image_url).toBeUndefined();
+    });
+});
+
+describe('realtime grading refresh', () => {
+    it('refreshes the current submission on its comment event, ignoring other posts and likes', async () => {
+        setSession(hv);
+        let finished = false;
+        const calls = mockApi(({ path }) => path === 'get_comment'
+            ? { data: { data: finished ? [{ id: 'score', score: 46.89, poster: { id: SYSTEM_BOT_ID } }] : [] } }
+            : { code: '9994' });
+        render(<GradePanel postId="submission" allowRegrade={false} cachedOnly={false} />);
+        await waitFor(() => expect(calls.filter(c => c.path === 'get_comment')).toHaveLength(1));
+        await act(async () => {
+            emitRealtimeEvent('post_updated', { postId: 'other', type: 'comment' });
+            emitRealtimeEvent('post_updated', { postId: 'submission', type: 'like' });
+        });
+        expect(calls.filter(c => c.path === 'get_comment')).toHaveLength(1);
+        finished = true;
+        await act(async () => emitRealtimeEvent('post_updated', { postId: 'submission', type: 'comment' }));
+        expect(await screen.findByText('Điểm: 46.89')).toBeTruthy();
+        expect(calls.filter(c => c.path === 'get_comment')).toHaveLength(2);
+    });
+
+    it('refreshes a waiting submission after reconnecting', async () => {
+        setSession(hv);
+        let finished = false;
+        const calls = mockApi(({ path }) => path === 'get_comment'
+            ? { data: { data: finished ? [{ id: 'score', score: 46.89, poster: { id: SYSTEM_BOT_ID } }] : [] } }
+            : { code: '9994' });
+        render(<GradePanel postId="submission" allowRegrade={false} cachedOnly={false} />);
+        await waitFor(() => expect(calls.filter(c => c.path === 'get_comment')).toHaveLength(1));
+        finished = true;
+        await act(async () => emitRealtimeEvent('reconnected'));
+        expect(await screen.findByText('Điểm: 46.89')).toBeTruthy();
     });
 });

@@ -194,10 +194,7 @@ Giải thích điểm của một bài nộp: **cách tính**, **trừ bao nhiê
 
 Yêu cầu chấm điểm lại một bài viết. Chỉ dành cho **Giáo viên (GV)**.
 
-Hệ thống sẽ:
-1. Xóa toàn bộ comment chấm điểm cũ của SystemBot
-2. Gửi lại job chấm điểm đến GradingServer
-3. Ghi kết quả mới vào comment
+Trong chế độ `server`, hệ thống nhận yêu cầu chấm lại bài đang chờ hoặc thất bại, xóa bình luận chấm cũ khi đã chuyển trạng thái thành công, gửi job đến Grading Server và lưu kết quả mới. Yêu cầu đồng thời cho bài đang chấm được bỏ qua; điểm đã hoàn thành được giữ lại. Trong chế độ `client`, hệ thống đưa bài về hàng chờ chấm trên PC như trước.
 
 ### Request Body (`application/json`)
 
@@ -229,4 +226,4 @@ Hệ thống sẽ:
 ### Lưu ý
 
 > API trả về ngay lập tức **không chờ** kết quả chấm.
-> Sau khi nhận `200 OK`, client cần gọi lại `get_comment` sau **~10–15 giây** để lấy kết quả mới.
+> Trong chế độ `server`, sự kiện Socket.IO `post_updated` với `type: comment` được gửi cho chủ bài và giáo viên có quyền truy cập sau khi kết quả đã lưu. Frontend lấy lại kết quả bằng `get_comment`; polling vẫn được sử dụng khi mất kết nối realtime.
