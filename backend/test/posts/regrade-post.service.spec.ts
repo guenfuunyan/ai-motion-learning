@@ -14,8 +14,9 @@ const exercise = { id: 'ex-1', ownerId: 'gv-1', exerciseId: null };
 const normalPost = { id: 'p-1', ownerId: 'gv-1', exerciseId: null };
 
 const mockPrisma = {
+    $transaction: jest.fn(),
     user: { findFirst: jest.fn() },
-    post: { findUnique: jest.fn(), update: jest.fn() },
+    post: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     comment: { deleteMany: jest.fn() },
 };
 
@@ -34,6 +35,7 @@ describe('PostsService - regradePost', () => {
         }).compile();
         service = module.get(PostsService);
         jest.clearAllMocks();
+        mockPrisma.$transaction.mockImplementation((callback) => callback(mockPrisma));
         // client mode: regrade only queues the post, no media server call (env may say "server")
         process.env.GRADING_MODE = 'client';
         mockPrisma.post.findUnique.mockImplementation(({ where }: { where: { id: string } }) =>
@@ -71,5 +73,18 @@ describe('PostsService - regradePost', () => {
         await expect(service.regradePost('t-gv', 'sub-1')).resolves.toEqual({});
         expect(mockPrisma.comment.deleteMany).toHaveBeenCalledTimes(1);
         expect(mockPrisma.post.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('server mode atomically claims a submission only once for concurrent requests', async () => {
+        process.env.GRADING_MODE = 'server';
+        mockPrisma.user.findFirst.mockResolvedValue(teacher);
+        mockPrisma.post.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+        const trigger = jest.spyOn(service, 'triggerPoseGrading').mockResolvedValue(undefined);
+        await Promise.all([service.regradePost('t-gv', 'sub-1'), service.regradePost('t-gv', 'sub-1')]);
+        expect(trigger).toHaveBeenCalledTimes(1);
+        expect(mockPrisma.comment.deleteMany).toHaveBeenCalledTimes(1);
+        expect(mockPrisma.post.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+            where: { id: 'sub-1', isLocked: false, gradingStatus: { in: ['NONE', 'PENDING', 'FAILED'] } },
+        }));
     });
 });

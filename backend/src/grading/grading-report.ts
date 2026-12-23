@@ -81,35 +81,39 @@ export async function saveGradingReport(
 
     const previous = await readGradingReport(postId);
     for (const side of sides) {
-        for (const segment of side.report.segments) {
-            const name = segment.image;
-            segment.image = null;
-            if (typeof name !== 'string' || !MEDIA_IMAGE.test(name) || !JOB_ID.test(side.jobId)) {
-                continue;
-            }
-            try {
-                const response = await fetch(
-                    `${media.baseUrl}/v1/jobs/${side.jobId}/report/${name}`,
-                    {
-                        headers: {
-                            'X-WHAM-Subject': media.subject,
-                            'X-WHAM-Api-Key': media.apiKey,
-                        },
-                        signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
-                    },
-                );
-                if (!response.ok) {
-                    continue;
+        const segments = side.report.segments;
+        // Limit concurrent image downloads to keep memory and connections bounded.
+        for (let index = 0; index < segments.length; index += 2) {
+            await Promise.all(segments.slice(index, index + 2).map(async (segment) => {
+                const name = segment.image;
+                segment.image = null;
+                if (typeof name !== 'string' || !MEDIA_IMAGE.test(name) || !JOB_ID.test(side.jobId)) {
+                    return;
                 }
-                const stored = `${randomUUID()}.jpg`;
-                await fs.promises.writeFile(
-                    path.join(directory, 'images', stored),
-                    Buffer.from(await response.arrayBuffer()),
-                );
-                segment.image = stored;
-            } catch (error) {
-                console.error(`[PoseGrade] Cannot fetch report image ${name}:`, error);
-            }
+                try {
+                    const response = await fetch(
+                        `${media.baseUrl}/v1/jobs/${side.jobId}/report/${name}`,
+                        {
+                            headers: {
+                                'X-WHAM-Subject': media.subject,
+                                'X-WHAM-Api-Key': media.apiKey,
+                            },
+                            signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
+                        },
+                    );
+                    if (!response.ok) {
+                        return;
+                    }
+                    const stored = `${randomUUID()}.jpg`;
+                    await fs.promises.writeFile(
+                        path.join(directory, 'images', stored),
+                        Buffer.from(await response.arrayBuffer()),
+                    );
+                    segment.image = stored;
+                } catch (error) {
+                    console.error(`[PoseGrade] Cannot fetch report image ${name}:`, error);
+                }
+            }));
         }
     }
 

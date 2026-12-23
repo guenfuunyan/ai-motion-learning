@@ -1,4 +1,4 @@
-import { PassThrough } from 'stream';
+import { PassThrough, Readable } from 'stream';
 import { MediaController } from '../../src/posts/media.controller';
 import type { MediaService } from '../../src/posts/media.service';
 
@@ -38,5 +38,22 @@ describe('MediaController: media server đóng kết nối giữa chừng', () =
         }
 
         expect(crashed).not.toHaveBeenCalled();
+    });
+
+    it('handles an upstream error arriving after the client disconnects', async () => {
+        const source = new PassThrough();
+        const convert = jest.spyOn(Readable, 'fromWeb').mockReturnValue(source);
+        const mediaService = { getVideoResponse: jest.fn().mockResolvedValue(new Response('video')) };
+        const res = Object.assign(new PassThrough(), {
+            setHeader: jest.fn(), status: jest.fn().mockReturnThis(), send: jest.fn(),
+        });
+        try {
+            await new MediaController(mediaService as unknown as MediaService).stream('video-1', '', '', res as never);
+            res.destroy();
+            await new Promise<void>(resolve => setImmediate(resolve));
+            expect(() => source.emit('error', new Error('late upstream error'))).not.toThrow();
+        } finally {
+            convert.mockRestore();
+        }
     });
 });

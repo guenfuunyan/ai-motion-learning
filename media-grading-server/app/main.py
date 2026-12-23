@@ -214,6 +214,16 @@ def create_grading_job(request: CreateJobRequest, background_tasks: BackgroundTa
     job_id = str(uuid.uuid4())
     now = utc_now()
     with database() as connection:
+        # Serialize the lookup and insert so concurrent requests for the same
+        # immutable video pair share one in-flight inference.
+        connection.execute("BEGIN IMMEDIATE")
+        active = connection.execute(
+            """SELECT job_id, status FROM jobs WHERE source_video_id_a = ? AND source_video_id_b = ?
+               AND status IN ('queued', 'running') ORDER BY created_at LIMIT 1""",
+            (request.source_video_id_a, request.source_video_id_b),
+        ).fetchone()
+        if active is not None:
+            return {"job_id": active["job_id"], "status": active["status"]}
         connection.execute(
             """INSERT INTO jobs(job_id, source_video_id_a, source_video_id_b, status, created_at, updated_at)
                VALUES (?, ?, ?, 'queued', ?, ?)""",
@@ -228,7 +238,12 @@ async def run_grading_job(job_id: str) -> None:
         row = connection.execute("SELECT * FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
         if row is None:
             return
-        connection.execute("UPDATE jobs SET status = 'running', updated_at = ? WHERE job_id = ?", (utc_now(), job_id))
+        claimed = connection.execute(
+            "UPDATE jobs SET status = 'running', updated_at = ? WHERE job_id = ? AND status = 'queued'",
+            (utc_now(), job_id),
+        )
+        if claimed.rowcount != 1:
+            return
     try:
         result = await asyncio.to_thread(
             grade_pair,
@@ -242,14 +257,14 @@ async def run_grading_job(job_id: str) -> None:
         result["is_mock"] = bool(result.get("is_mock", False))
         with database() as connection:
             connection.execute(
-                "UPDATE jobs SET status = 'success', job_output = ?, updated_at = ? WHERE job_id = ?",
+                "UPDATE jobs SET status = 'success', job_output = ?, updated_at = ? WHERE job_id = ? AND status = 'running'",
                 (json.dumps(result), utc_now(), job_id),
             )
     except Exception as error:
         # Keep the response useful for local debugging without returning a traceback.
         with database() as connection:
             connection.execute(
-                "UPDATE jobs SET status = 'failed', error_summary = ?, updated_at = ? WHERE job_id = ?",
+                "UPDATE jobs SET status = 'failed', error_summary = ?, updated_at = ? WHERE job_id = ? AND status = 'running'",
                 (f"{type(error).__name__}: {error}"[:500], utc_now(), job_id),
             )
 

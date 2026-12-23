@@ -41,6 +41,7 @@ export async function getGrade(postId: string, previousFailure?: string, signal?
             }),
             { data: [] },
         );
+        signal?.throwIfAborted();
         if (data.is_blocked === '1') throw new ApiError(Code.NOT_ACCESS);
 
         const comment = data.data.find((item) => item.poster?.id === SYSTEM_BOT_ID);
