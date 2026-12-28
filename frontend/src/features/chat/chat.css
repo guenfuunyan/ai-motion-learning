@@ -35,11 +35,13 @@
 .chat-msg.is-theirs { justify-content: flex-start; }
 
 .chat-bubble {
-    max-width: min(80%, 30rem); min-width: 0; padding: 10px 12px;
-    border-radius: var(--r-surface); border: 1px solid var(--line);
+    max-width: min(80%, 30rem); min-width: 0; padding: 8px 12px;
+    border-radius: 18px; border: 1px solid transparent;
     background: var(--color-background); color: var(--color-text-primary);
 }
-.chat-msg.is-mine .chat-bubble { background: var(--accent-tint); border-color: color-mix(in srgb, var(--color-primary) 28%, var(--color-white)); }
+/* Tin của mình: bong bóng xanh chữ trắng như Messenger */
+.chat-msg.is-mine:not(.is-failed) .chat-bubble { background: var(--accent-solid); color: var(--color-white); }
+.chat-msg.is-mine:not(.is-failed) .chat-bubble :is(a, .chat-msg-meta, .chat-msg-meta *) { color: inherit; }
 .chat-msg.is-failed .chat-bubble { background: var(--error-tint); border-color: color-mix(in srgb, var(--color-error) 35%, var(--color-white)); }
 .chat-bubble p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 

@@ -12,9 +12,10 @@ import { gv, hv, mockApi, type Call } from './setup';
 const original = { ...integration };
 
 const fakes: Partial<Integration> = {
-    PostCard: ({ post, actions, extra }) => (
+    PostCard: ({ post, actions, extra, menu }) => (
         <article>
             <p>CARD {post.id}</p>
+            {menu}
             {extra}
             {actions}
         </article>
@@ -86,7 +87,7 @@ describe('ô cắm trong integration/registry.tsx', () => {
         mockApi(server(gv.userId));
         setSession(gv);
         at('/profile');
-        expect(await screen.findByRole('button', { name: 'Sửa p1' })).toBeTruthy();
+        expect(await screen.findByRole('button', { name: 'Sửa p1', hidden: true })).toBeTruthy();
     });
 
     it('màn bài tập dùng ExerciseForm được cắm', async () => {

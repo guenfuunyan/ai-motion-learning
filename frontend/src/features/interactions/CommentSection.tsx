@@ -10,7 +10,7 @@ import { getSession, getSessionRevision, useSession } from '../../shared/session
 import { Avatar, ListStatus } from '../../shared/ui';
 import { addComment, getComments, type CommentPage } from './api';
 import { CommentInput } from './CommentInput';
-import { formatDateTime } from '../../shared/format/date';
+import { formatDateTime, formatRelative } from '../../shared/format/date';
 import { PAGE_SIZE } from '../../config';
 import { useRealtimeEvent } from '../realtime';
 import './interactions.css';
@@ -120,15 +120,15 @@ export function CommentSection({ postId, disabledReason, onAdded }: {
                         <li key={c.id} className="comment">
                             <Avatar src={c.poster.avatar} name={c.poster.name} size={32} />
                             <div className="comment-body">
-                                <div className="comment-meta">
+                                <div className="comment-bubble">
                                     <Link to={`/profile/${c.poster.id}`}>
                                         <strong>{c.poster.name || 'Người dùng'}</strong>
                                     </Link>
-                                    {created && <time dateTime={c.created}>{created}</time>}
+                                    <p>
+                                        <Linkified text={c.text} />
+                                    </p>
                                 </div>
-                                <p>
-                                    <Linkified text={c.text} />
-                                </p>
+                                {created && <time dateTime={c.created} title={created}>{formatRelative(c.created)}</time>}
                             </div>
                         </li>
                     );

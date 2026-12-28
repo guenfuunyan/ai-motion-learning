@@ -5,7 +5,8 @@ import type { Course } from './api';
 import { RequestCourseButton } from './RequestCourseButton';
 import './courses.css';
 
-const isImage = (url: string) => /^https?:/.test(url);
+// Cắt ảnh bìa hỏng thì backend trả địa chỉ video (…/stream, không có ?is_thumb=true)
+const isImage = (url: string) => /^https?:/.test(url) && !url.endsWith('/stream');
 
 /** Khung hai góc thu nhỏ; chỉ có một ảnh thì dùng cả khung. */
 function CourseThumb({ thumbs }: { thumbs: Course['thumbs'] }) {

@@ -36,16 +36,19 @@ describe('sửa / xóa bài (slide 29)', () => {
         mockApi();
         setSession(gv);
         show(submission);
-        expect(screen.getByRole('button', { name: 'Sửa bài' })).toBeTruthy();
-        expect(screen.getByRole('button', { name: 'Xóa' })).toBeTruthy();
+        // Hai nút nằm trong menu "…" (popover), đóng sẵn
+        expect(screen.getByRole('button', { name: 'Tùy chọn bài viết' })).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Sửa bài', hidden: true })).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Xóa', hidden: true })).toBeTruthy();
     });
 
     it('canEdit = false thì không có nút nào', () => {
         mockApi();
         setSession(hv);
         show({ ...submission, canEdit: false });
-        expect(screen.queryByRole('button', { name: 'Sửa bài' })).toBeNull();
-        expect(screen.queryByRole('button', { name: 'Xóa' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Tùy chọn bài viết' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Sửa bài', hidden: true })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Xóa', hidden: true })).toBeNull();
     });
 
     it('xóa phải xác nhận, gọi DELETE delete_post kèm token và bài biến khỏi danh sách', async () => {
@@ -53,7 +56,7 @@ describe('sửa / xóa bài (slide 29)', () => {
         setSession(hv);
         show(submission);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Xóa' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Xóa', hidden: true }));
         expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(0);
         screen.getByRole('dialog', { hidden: true }).setAttribute('open', ''); // jsdom chưa có showModal
         fireEvent.click(await screen.findByRole('button', { name: 'Xóa bài nộp' }));

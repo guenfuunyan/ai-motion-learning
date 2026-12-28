@@ -29,20 +29,28 @@ Sắc độ suy ra bằng `color-mix` ở đầu `src/styles.css`. Trong CSS ch�
 
 ## Chữ
 
-Be Vietnam Pro (dấu tiếng Việt chuẩn), tự host qua `@fontsource`. 400 thường, 500 nhãn, 600 tên và nút, 700 tiêu đề.
+Bộ chữ hệ thống như Facebook (`Segoe UI`, Helvetica, Arial), không tải font. 400 thường, 500 nhãn, 600 tên và nút, 700 tiêu đề.
 Cỡ: `--fs-xs` `--fs-sm` `--fs-md` `--fs-lg` `--fs-xl` `--fs-2xl`. Số đếm dùng `tabular-nums`.
 
 ## Bố cục (kiểu Facebook, theo yêu cầu của giảng viên)
 
-- Từ 900px: thanh trên cùng cố định màu trắng (logo xanh, ô tìm kiếm tròn, người dùng + nút đăng xuất), menu dọc sáng bên trái, nội dung ở giữa. Từ 1200px thêm cột phải `.shell-aside` (mẹo quay video).
+- Từ 900px: thanh trên cùng cố định màu trắng (logo và ô tìm kiếm tròn bên trái; các tab biểu tượng ở giữa, tab đang mở có gạch xanh; nút tròn Tin nhắn, Thông báo kèm số chưa đọc, ảnh đại diện và đăng xuất bên phải), menu dọc bên trái mở đầu bằng tên mình, nội dung ở giữa. Từ 1200px thêm cột phải `.shell-aside` (mẹo quay video, Người liên hệ).
 - Nhỏ hơn 900px: thanh trên + thanh tab dưới đáy, không có cột phải.
 - Nền xám `--color-background`, thẻ trắng bo 8px đổ bóng nhẹ `--lift`, không viền. Video trong bài tràn mép thẻ.
-- Trang bảng tin giữ cột giữa hẹp (42,5rem); các trang khác tối đa 58rem.
+- Trang bảng tin giữ cột giữa hẹp (44,5rem); các trang khác tối đa 58rem.
 - Danh sách người / khóa / yêu cầu: **một tấm** `.sheet` chia dòng `.sheet-row`, không phải mỗi mục một card.
 - Card (`.card`) chỉ cho vật thể độc lập: bài viết, form. Không lồng card.
 - Bo góc: nút/ô nhập/thẻ `--r-control` (8px).
-- Ô tìm kiếm trên thanh trên cùng chỉ là lối tắt cho chuột (`aria-hidden`); bàn phím và trình đọc màn hình dùng mục "Tìm kiếm" ở menu.
+- Ô tìm kiếm, tab và nút tròn trên thanh trên cùng chỉ là lối tắt cho chuột (`aria-hidden`); bàn phím và trình đọc màn hình dùng menu bên trái.
+- Bài viết: thời gian ngắn ("3 giờ", rê chuột thấy ngày đầy đủ), Sửa/Xóa trong menu "…", dòng tổng số thích và bình luận phía trên ba nút chia đều. Bình luận là bong bóng xám, Enter để gửi.
+- Trang cá nhân: ảnh bìa, ảnh đại diện lớn đè lên mép dưới.
 - Màn đăng nhập/đăng ký: nền xám, giới thiệu bên trái, form là một tấm trắng bên phải.
+
+## Nhận xét bài nộp
+
+Người đọc là học viên, không rành kỹ thuật. Thứ tự: điểm → so với lần trước → cần sửa gì trước → xem lại 3D → từng đoạn.
+- Mỗi lỗi là một câu "sai gì" + "sửa thế nào" (`features/grading/advice.ts`), gọi tên bộ phận cơ thể, không dùng số độ hay tên thuật toán.
+- Số đo, công thức, DTW, GVHMR vẫn đủ nhưng nằm trong mục mở thêm ("Xem số đo", "Điểm được tính như thế nào?").
 
 ## Quy ước
 

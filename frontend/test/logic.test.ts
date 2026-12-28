@@ -98,6 +98,9 @@ describe('dữ liệu bài viết', () => {
         });
         expect(post).toMatchObject({ id: 'p1', likeCount: 3, isLiked: true, canComment: false });
         expect(post.videos[0].thumb).toBe('');
+        const thumbOf = (thumb: string) => toPostSummary({ video: [{ url: 'http://x/videos/1/stream', thumb }] }).videos[0].thumb;
+        expect(thumbOf('http://x/videos/1/stream')).toBe('');
+        expect(thumbOf('http://x/videos/2/stream?is_thumb=true')).toBe('http://x/videos/2/stream?is_thumb=true');
         expect(post.created).toBe('2023-11-14T22:13:20.500Z');
         expect(toPostSummary({ post_id: 'p2', created: '2026-06-09T15:14:33.063Z' }).created).toBe('2026-06-09T15:14:33.063Z');
         expect(interactionBlockReason(post)).toContain('khóa');

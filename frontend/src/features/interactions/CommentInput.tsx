@@ -1,7 +1,8 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { PaperPlaneTiltIcon } from '@phosphor-icons/react';
 import { errorMessage } from '../../shared/api/errors';
-import { AppButton } from '../../shared/ui';
+import { useSession } from '../../shared/session/session';
+import { AppButton, Avatar } from '../../shared/ui';
 
 export const COMMENT_MAX = 500;
 
@@ -18,6 +19,7 @@ export function CommentInput({ onSubmit, disabledReason }: {
     onSubmit: (text: string) => Promise<void>;
     disabledReason?: string;
 }) {
+    const session = useSession();
     const [text, setText] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -41,26 +43,38 @@ export function CommentInput({ onSubmit, disabledReason }: {
         }
     }
 
+    // Enter để gửi, Shift+Enter xuống dòng. Đang gõ dấu tiếng Việt (IME) thì Enter chỉ chốt chữ.
+    function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.currentTarget.form?.requestSubmit();
+    }
+
     return (
         <form className="comment-input" onSubmit={submit}>
+            <Avatar src={session?.avatar} name={session?.username} size={32} />
+            <div className="comment-box">
             <textarea
                 name="comment"
                 aria-label="Viết bình luận"
                 aria-describedby={error ? errorId : undefined}
                 placeholder={disabledReason || 'Viết bình luận…'}
-                rows={2}
+                rows={1}
                 value={text}
                 disabled={!!disabledReason}
                 onChange={(e) => setText(e.target.value)}
+                onKeyDown={onKeyDown}
             />
             <div className="comment-input-foot">
-                <small className={length > COMMENT_MAX ? 'num field-error' : 'num'}>
-                    {length}/{COMMENT_MAX}
-                </small>
-                <AppButton type="submit" loading={busy} disabled={!!disabledReason || !text.trim() || length > COMMENT_MAX}>
-                    {!busy && <PaperPlaneTiltIcon size={18} aria-hidden />}
-                    Gửi bình luận
+                {length > COMMENT_MAX - 100 && (
+                    <small className={length > COMMENT_MAX ? 'num field-error' : 'num'}>
+                        {length}/{COMMENT_MAX}
+                    </small>
+                )}
+                <AppButton type="submit" variant="link" aria-label="Gửi bình luận" loading={busy} disabled={!!disabledReason || !text.trim() || length > COMMENT_MAX}>
+                    {!busy && <PaperPlaneTiltIcon size={20} weight="fill" aria-hidden />}
                 </AppButton>
+            </div>
             </div>
             {error && (
                 <p className="field-error" id={errorId} role="alert">

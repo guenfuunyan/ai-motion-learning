@@ -8,6 +8,8 @@ export interface PostCardProps {
     actions: ReactNode;
     /** Nút riêng theo ngữ cảnh (nộp bài, sửa, xóa...). */
     extra?: ReactNode;
+    /** Menu "…" ở góc phải đầu thẻ (sửa, xóa). */
+    menu?: ReactNode;
 }
 
 export interface ExerciseFormProps {

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PencilSimpleIcon } from '@phosphor-icons/react';
 import type { PostSummary } from '../../shared/api/types';
 import { AppButton, Modal } from '../../shared/ui';
 import { ExerciseForm } from '../exercises/ExerciseForm';
@@ -18,7 +19,10 @@ export function EditPostButton({ post, onDone }: { post: PostSummary; onDone: ()
     const [open, setOpen] = useState(false);
     return (
         <>
-            <AppButton variant="secondary" onClick={() => setOpen(true)}>Sửa bài</AppButton>
+            <AppButton variant="link" onClick={() => setOpen(true)}>
+                <PencilSimpleIcon size={18} aria-hidden />
+                Sửa bài
+            </AppButton>
             {open && <ExerciseEditor exercise={post} onClose={() => setOpen(false)} onDone={() => { setOpen(false); onDone(); }} />}
         </>
     );

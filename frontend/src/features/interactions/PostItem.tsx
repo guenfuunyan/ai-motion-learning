@@ -19,6 +19,6 @@ export function PostItem({ post, extra, manage = true, onDeleted }: { post: Post
     const owner = manage && shown.canEdit && !hidden
         ? <ManagePost post={shown} onEdited={() => void live.refresh()} onDeleted={() => { setGone(true); onDeleted?.(); }} />
         : undefined;
-    return <Card post={shown} extra={hidden || (!extra && !owner) ? undefined : <>{extra}{owner}</>}
+    return <Card post={shown} extra={hidden ? undefined : extra} menu={owner}
         actions={<PostInteractions post={shown} onRefresh={live.refresh} />} />;
 }

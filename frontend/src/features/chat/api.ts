@@ -150,6 +150,7 @@ export async function sendMessage(target: ChatTarget, message: string): Promise<
 
 export async function markConversationRead(target: ChatTarget): Promise<void> {
     await apiRequest('set_read_message', { body: targetPayload(target) });
+    window.dispatchEvent(new Event('unread-changed')); // thanh trên cùng đếm lại số chưa đọc
 }
 
 export async function deleteMessage(messageId: string): Promise<void> {

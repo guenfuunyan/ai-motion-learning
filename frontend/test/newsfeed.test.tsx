@@ -180,7 +180,7 @@ describe('luồng Bảng tin và nộp bài', () => {
         act(() => uploads[1].onload?.());
         expect(await screen.findByText('Điểm: 0')).toBeTruthy();
         expect(screen.queryByRole('link', { name: /báo cáo/ })).toBeNull();
-        const chart = within(screen.getByRole('figure'));
+        const chart = within(await screen.findByRole('figure')); // số đo hiện sau khi biết bài chưa có báo cáo
         expect(chart.getByText('0,12')).toBeTruthy();
         expect(chart.getByText('0,08')).toBeTruthy();
         expect(calls.filter((call) => call.path === 'get_comment').map((call) => [call.body?.id, call.body?.index])).toEqual([
