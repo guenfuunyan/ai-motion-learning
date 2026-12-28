@@ -216,6 +216,35 @@ class EngineTests(unittest.TestCase):
         self.assertIs(same["is_mock"], False)
         self.assertEqual((same["engine"], same["model"]), ("gvhmr-3d-dtw", "GVHMR"))
 
+    def test_report_replays_both_3d_skeletons_and_marks_the_wrong_arm(self):
+        motions = {self.videos[0]: smpl_motion(120, 1.2), self.videos[1]: smpl_motion(120, 0.4)}
+
+        def fake_run(video, output):
+            output.parent.mkdir(parents=True, exist_ok=True)
+            np.savez_compressed(output, joints=motions[str(video)])
+
+        with mock.patch.object(gvhmr_engine, "_run_gvhmr", fake_run):
+            result = grading.grade_pair(self.videos[0], self.videos[1], str(Path(self.directory.name) / "out"))
+        motion = result["report"]["motion"]
+        steps = len(motion["teacher"])
+        self.assertGreater(steps, 10)
+        for key in ("student", "teacher_s", "student_s", "bad"):
+            self.assertEqual(len(motion[key]), steps)
+        self.assertEqual(len(motion["teacher"][0]), 66)
+        self.assertEqual(min(motion["teacher"][0][1::3]), 0)  # feet on the floor
+        self.assertEqual(motion["teacher_s"], sorted(motion["teacher_s"]))
+        red = {tuple(motion["bones"][bone]) for step in motion["bad"] for bone in step}
+        self.assertIn((16, 18), red)  # left upper arm
+        self.assertNotIn((17, 19), red)  # the right arm did nothing wrong
+
+    def test_display_turns_the_first_frame_towards_the_viewer(self):
+        joints = smpl_motion(5, 1.0)
+        turned = joints @ np.array([[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]])  # 90 degrees about +y
+        for poses in (joints, turned):
+            first = np.array(gvhmr_engine._for_display(poses)[0]).reshape(22, 3)
+            self.assertGreater(first[16, 0], first[17, 0])  # left shoulder on +x
+            self.assertLessEqual(abs(first[16, 2] - first[17, 2]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

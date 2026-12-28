@@ -62,6 +62,7 @@ Model, video, SQLite, cache Pose và báo cáo được tạo riêng trên từn
 `GRADING_ENGINE=gvhmr` dùng GVHMR để dựng khung xương SMPL 3D từ video, rồi áp dụng đúng phần còn lại của engine `pose2d` (17 góc khớp -> DTW -> `score = 100 * exp(-raw_distance / POSE_SCORE_SCALE)`). Kết quả trả `engine: "gvhmr-3d-dtw"`, `model: "GVHMR"`, `is_mock: false`.
 
 - **Cần**: Windows có WSL2 + GPU NVIDIA, GVHMR đã cài trong WSL (repo + venv CUDA), checkpoint GVHMR và body model SMPL/SMPL-X (tài sản có license, tự tải, không có trong repo). Đường dẫn cấu hình bằng `GVHMR_WSL_REPO`, `GVHMR_WSL_PYTHON`, `GVHMR_CHECKPOINT` (xem `.env.example`).
+- **Phát lại 3D**: báo cáo có thêm `report.motion`, hai khung xương SMPL (22 khớp, cm) đã căn thời gian theo đường DTW, kèm danh sách xương lệch ≥ 15° của từng bước. Lỗi khi dựng phần này chỉ ghi `motion_error`, không làm hỏng điểm.
 - **Giả định camera cố định** (`GVHMR_STATIC_CAMERA=true`): điện thoại đặt trên chân máy khi quay; camera di chuyển sẽ cho kết quả kém.
 - **Chậm hơn nhiều** so với `pose2d` (chạy GPU, vài phút/video, tối đa `GVHMR_TIMEOUT_SECONDS`). Mỗi lần chỉ một job GVHMR; khớp 3D của từng video được cache ở `data/gvhmr-cache/`, nên video mẫu của GV chỉ xử lý một lần. Backend cần timeout/polling dài tương ứng.
 - Thiếu `wsl.exe`, checkpoint, GPU hoặc runner thoát lỗi -> job `failed` kèm lý do (đuôi stderr). `GET /health` báo `engine_ready: true` khi `wsl.exe` có và repo/Python/checkpoint truy cập được trong WSL.
