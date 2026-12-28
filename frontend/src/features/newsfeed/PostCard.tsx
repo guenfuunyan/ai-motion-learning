@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useMatch } from 'react-router-dom';
 import type { PostCardProps } from '../../integration/contracts';
-import { formatDateTime } from '../../shared/format/date';
+import { formatDateTime, formatRelative } from '../../shared/format/date';
 import { RoleBadge } from '../../shared/permissions/RoleBadge';
 import { AppButton, Avatar } from '../../shared/ui';
 import './newsfeed.css';
@@ -39,11 +39,11 @@ function PostText({ text }: { text: string }) {
     );
 }
 
-export function PostCard({ post, actions, extra }: PostCardProps) {
+export function PostCard({ post, actions, extra, menu }: PostCardProps) {
     const detail = useMatch('/posts/:postId');
     const created = formatDateTime(post.created);
     const twoAngles = post.videos.length > 1;
-    const time = created && <time dateTime={post.created}>{created}</time>;
+    const time = created && <time dateTime={post.created} title={created}>{formatRelative(post.created)}</time>;
 
     return (
         <article className="card post">
@@ -62,6 +62,7 @@ export function PostCard({ post, actions, extra }: PostCardProps) {
                             : <Link to={`/posts/${encodeURIComponent(post.id)}`} aria-label={created ? `Xem bài viết đăng lúc ${created}` : 'Xem bài viết'}>{time || 'Xem bài viết'}</Link>}
                     </small>
                 </div>
+                {menu}
             </header>
             {post.described && <PostText text={post.described} />}
             {post.videos.length > 0 && (

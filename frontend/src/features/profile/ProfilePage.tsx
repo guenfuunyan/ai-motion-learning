@@ -128,11 +128,11 @@ function ProfileView({ userId }: { userId: string }) {
         <>
             <ErrorBanner message={error} onRetry={load} />
             <div className="card profile">
-                {/^https?:/.test(profile.coverImage) && (
-                    <img className="profile-cover" src={profile.coverImage} alt="" width={896} height={220} />
-                )}
+                {/^https?:/.test(profile.coverImage)
+                    ? <img className="profile-cover" src={profile.coverImage} alt="" width={896} height={280} />
+                    : <div className="profile-cover" />}
                 <div className="profile-head">
-                    <Avatar src={profile.avatar} name={profile.username} size={80} />
+                    <Avatar src={profile.avatar} name={profile.username} size={148} />
                     <div className="profile-info">
                         <h1>{profile.username || '(chưa đặt tên)'}</h1>
                         <div className="profile-tags">

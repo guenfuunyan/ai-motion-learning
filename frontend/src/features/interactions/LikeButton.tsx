@@ -8,12 +8,13 @@ interface Props {
     postId: string;
     liked: boolean;
     count: number;
+    commentCount?: number;
     disabled?: boolean;
     onRefresh: (fallback?: { liked: boolean; count: number }) => Promise<void>;
 }
 
 /** Optimistic UI: đổi ngay, rollback nếu API lỗi. */
-export function LikeButton({ postId, liked, count, disabled, onRefresh }: Props) {
+export function LikeButton({ postId, liked, count, commentCount = 0, disabled, onRefresh }: Props) {
     const [optimistic, setOptimistic] = useState<{ liked: boolean; count: number }>();
     const [error, setError] = useState('');
     const inFlight = useRef(false); // API là toggle nên tuyệt đối không gửi chồng
@@ -38,6 +39,12 @@ export function LikeButton({ postId, liked, count, disabled, onRefresh }: Props)
 
     return (
         <>
+            {(state.count > 0 || commentCount > 0) && (
+                <div className="post-summary num" aria-hidden="true">
+                    {state.count > 0 && <span><i><ThumbsUpIcon size={11} weight="fill" /></i>{state.count}</span>}
+                    {commentCount > 0 && <span>{commentCount} bình luận</span>}
+                </div>
+            )}
             <AppButton
                 variant="link"
                 className={state.liked ? 'liked' : ''}
@@ -45,9 +52,9 @@ export function LikeButton({ postId, liked, count, disabled, onRefresh }: Props)
                 disabled={disabled || !!optimistic}
                 onClick={toggle}
             >
-                <ThumbsUpIcon size={18} weight={state.liked ? 'fill' : 'regular'} aria-hidden />
+                <ThumbsUpIcon size={20} weight={state.liked ? 'fill' : 'regular'} aria-hidden />
                 <span>
-                    Thích <span className="num">{state.count}</span>
+                    Thích <span className="sr-only">{state.count}</span>
                 </span>
             </AppButton>
             {error && (

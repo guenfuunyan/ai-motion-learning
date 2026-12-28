@@ -9,4 +9,24 @@
 .feed .post + .post { margin-top: 16px; }
 .feed-update { margin-bottom: 16px; }
 /* Video tràn mép thẻ như bài đăng Facebook */
-.post .stage { margin: 12px -16px; border-radius: 0; }
+.post .stage { margin: 12px -16px 0; border-radius: 0; background: var(--color-black); }
+.post .stage-half { background: var(--color-black); }
+.post .stage-two { background: color-mix(in srgb, var(--color-white) 30%, var(--color-black)); }
+.post .post-extra { margin: 12px 0 0; }
+.post-head .person-text { flex: 1; }
+
+/* Ô "bạn đang nghĩ gì" */
+.composer { display: flex; align-items: center; gap: 8px; padding: 12px 16px; }
+.composer-prompt { flex: 1; min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 40px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--color-background); color: var(--color-text-secondary); font-family: inherit; font-size: 1.0625rem; text-align: left; cursor: pointer; }
+.composer-prompt:hover { background: var(--fill); text-decoration: none; }
+.composer-refresh { flex: none; width: 40px; padding: 0; border-radius: 50%; }
+
+/* Menu "…" của bài: popover gốc của trình duyệt, tự đóng khi bấm ra ngoài hoặc Esc */
+.post-menu-button { anchor-name: --post-menu; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--color-text-secondary); cursor: pointer; }
+.post-menu-button:hover { background: var(--color-background); }
+.post { anchor-scope: --post-menu; }
+.post-menu { width: 13rem; padding: 8px; border: 0; border-radius: var(--r-control); background: var(--color-white); color: inherit; box-shadow: 0 12px 28px color-mix(in srgb, var(--color-black) 22%, transparent), 0 0 0 1px var(--line); }
+.post-menu .btn { justify-content: flex-start; width: 100%; color: var(--color-text-primary); }
+@supports (position-area: bottom) {
+    .post-menu { position-anchor: --post-menu; inset: auto; margin: 4px 0 0; position-area: bottom span-left; position-try-fallbacks: flip-block; }
+}

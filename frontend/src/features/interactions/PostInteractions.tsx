@@ -32,16 +32,16 @@ export function PostInteractions({ post, onRefresh }: {
     return (
         <div className="interactions">
             <div className="actions">
-                <LikeButton postId={post.id} liked={post.isLiked} count={post.likeCount} disabled={!!reason} onRefresh={onRefresh} />
+                <LikeButton postId={post.id} liked={post.isLiked} count={post.likeCount} commentCount={post.commentCount} disabled={!!reason} onRefresh={onRefresh} />
                 <AppButton variant="link" aria-expanded={showComments} disabled={!!reason} onClick={() => setShowComments((v) => !v)}>
-                    <ChatCircleIcon size={18} weight={showComments ? 'fill' : 'regular'} aria-hidden />
+                    <ChatCircleIcon size={20} weight={showComments ? 'fill' : 'regular'} aria-hidden />
                     <span>
-                        Bình luận <span className="num">{post.commentCount}</span>
+                        Bình luận <span className="sr-only">{post.commentCount}</span>
                     </span>
                 </AppButton>
                 {post.author.id !== userId && (
                     <AppButton variant="link" className="action-report" disabled={!!reason || reported} onClick={() => setReporting(true)}>
-                        <FlagIcon size={18} weight={reported ? 'fill' : 'regular'} aria-hidden />
+                        <FlagIcon size={20} weight={reported ? 'fill' : 'regular'} aria-hidden />
                         {reported ? 'Đã báo cáo' : 'Báo cáo'}
                     </AppButton>
                 )}

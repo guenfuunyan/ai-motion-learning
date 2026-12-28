@@ -233,10 +233,9 @@ export class MediaService {
         videoFilePath: string,
         thumbnailFilePath: string,
     ): Promise<void> {
-        const executable = this.configService.get<string>('FFMPEG_BIN') || ffmpegPath;
-        if (!executable) {
-            throw new Error('FFmpeg binary is unavailable for this platform');
-        }
+        // npm có thể bỏ qua bước tải của ffmpeg-static: khi đó gói có đường dẫn nhưng không có file
+        const bundled = ffmpegPath && fs.existsSync(ffmpegPath) ? ffmpegPath : 'ffmpeg';
+        const executable = this.configService.get<string>('FFMPEG_BIN') || bundled;
 
         await execFileAsync(
             executable,

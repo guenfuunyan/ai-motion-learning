@@ -41,6 +41,7 @@ export async function getGrade(postId: string, previousFailure?: string, signal?
             }),
             { data: [] },
         );
+        signal?.throwIfAborted();
         if (data.is_blocked === '1') throw new ApiError(Code.NOT_ACCESS);
 
         const comment = data.data.find((item) => item.poster?.id === SYSTEM_BOT_ID);
@@ -60,6 +61,8 @@ export async function getGrade(postId: string, previousFailure?: string, signal?
 }
 
 export interface ReportJoint {
+    /** Tên góc của engine, ví dụ elbow_L. */
+    code: string;
     label: string;
     teacher_deg: number;
     student_deg: number;
@@ -70,11 +73,25 @@ export interface ReportSegment {
     index: number;
     student_start_s: number;
     student_end_s: number;
+    worst_teacher_time_s: number;
+    worst_student_time_s: number;
     deduction: number;
     share_percent: number;
     reason: string;
     joints: ReportJoint[];
     image_url?: string;
+}
+
+/** Hai khung xương 3D (22 khớp SMPL, cm, y hướng lên) đã căn thời gian. Chỉ có khi chấm bằng GVHMR. */
+export interface ReportMotion {
+    bones: [number, number][];
+    /** Mỗi bước: 66 số x, y, z liền nhau. */
+    teacher: number[][];
+    student: number[][];
+    teacher_s: number[];
+    student_s: number[];
+    /** Mỗi bước: thứ tự trong bones của các xương lệch. */
+    bad: number[][];
 }
 
 export interface SideReport {
@@ -87,6 +104,7 @@ export interface SideReport {
         total_deduction: number;
         deciding_joints?: { label: string; share_percent: number }[];
         segments: ReportSegment[];
+        motion?: ReportMotion;
     };
 }
 

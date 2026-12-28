@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { TrashIcon } from '@phosphor-icons/react';
+import { useId, useState } from 'react';
+import { DotsThreeIcon, TrashIcon } from '@phosphor-icons/react';
 import { integration } from '../../integration/registry';
 import type { PostSummary } from '../../shared/api/types';
 import { deletePost } from '../../shared/posts/api';
@@ -11,13 +11,17 @@ import { EditPostButton } from './ExerciseEditor';
 export function ManagePost({ post, onEdited, onDeleted }: { post: PostSummary; onEdited: () => void; onDeleted: () => void }) {
     const [deleting, setDeleting] = useState(false);
     const Edit = integration.EditPostButton ?? EditPostButton;
+    const menuId = useId();
     const submission = Boolean(post.exerciseId);
 
     return (
         <>
-            <div className="row">
+            <button type="button" className="post-menu-button" popoverTarget={menuId} aria-label="Tùy chọn bài viết">
+                <DotsThreeIcon size={26} weight="bold" aria-hidden />
+            </button>
+            <div id={menuId} popover="auto" className="post-menu">
                 <Edit post={post} onDone={onEdited} />
-                <AppButton variant="danger" onClick={() => setDeleting(true)}>
+                <AppButton variant="link" onClick={() => setDeleting(true)}>
                     <TrashIcon size={18} aria-hidden />
                     Xóa
                 </AppButton>

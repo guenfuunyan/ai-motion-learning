@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import { execFile } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import ffmpegPath from 'ffmpeg-static';
 import request from 'supertest';
 import { EventsGateway } from '../../src/events/events.gateway';
 import { MediaService } from '../../src/posts/media.service';
@@ -59,6 +60,20 @@ describe('MediaService thumbnail', () => {
             expect.objectContaining({ buffer: Buffer.from('thumbnail bytes') }),
         );
         expect(existsSync(workDir)).toBe(false);
+    });
+
+    it('uses the FFmpeg on PATH when ffmpeg-static did not download its binary', async () => {
+        jest.replaceProperty(process, 'env', { ...process.env, FFMPEG_BIN: '' });
+        media = new MediaService(new ConfigService({}));
+        runFfmpeg.mockImplementation((_executable, args, _options, callback) => {
+            writeFileSync(captureThumbnailPath(args), 'thumbnail bytes');
+            callback(null, '', '');
+        });
+        jest.spyOn(media, 'uploadFile').mockResolvedValue('http://media.test/thumb');
+
+        await media.generateAndUploadThumbnail(video, videoUrl);
+        const bundled = ffmpegPath as unknown as string;
+        expect(runFfmpeg.mock.calls[0][0]).toBe(existsSync(bundled) ? bundled : 'ffmpeg');
     });
 
     it.each(['ENOENT', 'EFTYPE', 1])(

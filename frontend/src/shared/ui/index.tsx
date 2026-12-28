@@ -12,6 +12,7 @@ import {
     type ReactNode,
     type TouchEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
     ArrowClockwiseIcon,
     ArrowDownIcon,
@@ -255,7 +256,8 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
         // close() khi còn trong DOM thì trình duyệt trả focus về nút đã mở hộp thoại
         return () => dialog?.close?.();
     }, []);
-    return (
+    // Đưa ra body: hộp thoại mở từ menu "…" không bị ẩn theo khi menu đóng lại
+    return createPortal(
         <dialog
             ref={ref}
             className="modal"
@@ -272,7 +274,8 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
                 </AppButton>
             </header>
             {children}
-        </dialog>
+        </dialog>,
+        document.body,
     );
 }
 

@@ -120,6 +120,7 @@ export async function listNotifications(page: number, group = '0', count = PAGE_
 
 export async function markNotificationRead(notificationId: string): Promise<number | undefined> {
     const result = await apiRequest<unknown>('set_read_notification', { body: { notificationId } });
+    window.dispatchEvent(new Event('unread-changed')); // thanh trên cùng đếm lại số chưa đọc
     return readBadge(asRecord(result).badge);
 }
 

@@ -1,9 +1,12 @@
 /* Trang cá nhân */
 .profile { margin-bottom: 24px; }
-.profile-cover { display: block; width: 100%; max-height: 220px; margin-bottom: 16px; object-fit: cover; border-radius: var(--r-control); }
-.profile-head { display: flex; gap: 20px; align-items: flex-start; }
-.profile-info { flex: 1; min-width: 0; }
-.profile-info h1 { font-size: var(--fs-xl); }
+.profile { overflow: hidden; }
+.profile-cover { display: block; width: calc(100% + 32px); height: clamp(9rem, 26vw, 17.5rem); margin: -16px -16px 0; object-fit: cover; background: linear-gradient(var(--fill), var(--color-border)); }
+/* Ảnh đại diện đè lên mép ảnh bìa, viền trắng */
+.profile-head { display: flex; gap: 16px; align-items: flex-end; margin-top: -36px; }
+.profile-head > .avatar { box-shadow: 0 0 0 4px var(--color-white); }
+.profile-info { flex: 1; min-width: 0; padding-top: 48px; }
+.profile-info h1 { font-size: var(--fs-2xl); }
 .profile-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .profile-description { max-width: 65ch; white-space: pre-line; }
 .profile-stats { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 10px 0 0; padding: 0; list-style: none; font-size: var(--fs-sm); color: var(--color-text-secondary); }
@@ -13,7 +16,9 @@
 .profile-actions .profile-refresh { margin-left: auto; }
 
 @media (max-width: 599px) {
-    .profile-head { gap: 12px; }
-    .profile-head > .avatar { width: 56px !important; height: 56px !important; font-size: 1.25rem !important; }
+    .profile-head { flex-direction: column; align-items: center; gap: 8px; margin-top: -64px; text-align: center; }
+    .profile-head > .avatar { width: 112px !important; height: 112px !important; font-size: 2.75rem !important; }
+    .profile-info { padding-top: 0; }
+    .profile-tags, .profile-stats, .profile-actions { justify-content: center; }
 }
 .profile-form { max-width: 30rem; margin-bottom: 24px; }

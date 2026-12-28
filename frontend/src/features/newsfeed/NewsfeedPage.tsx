@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react';
-import { PlusIcon } from '@phosphor-icons/react';
+import { ArrowClockwiseIcon } from '@phosphor-icons/react';
+import { Link } from 'react-router-dom';
 import { PostItem } from '../interactions/PostItem';
 import { usePagedList } from '../../shared/hooks/usePagedList';
 import { can } from '../../shared/permissions/permissions';
 import { checkNewItems, listPosts } from '../../shared/posts/api';
 import { useSession } from '../../shared/session/session';
-import { AppButton, ListStatus, PageHeader, PullToRefresh } from '../../shared/ui';
+import { AppButton, Avatar, ListStatus, PullToRefresh } from '../../shared/ui';
 import { ExerciseEditor } from './ExerciseEditor';
 import { useRealtimeEvent } from '../realtime';
 import { PAGE_SIZE } from '../../config';
 
 export function NewsfeedPage() {
-    const { userId, role } = useSession()!;
+    const { userId, role, username, avatar } = useSession()!;
     const [creating, setCreating] = useState(false);
     const [newItemsAfter, setNewItemsAfter] = useState('');
     const canManage = can(role, 'manageExercise');
@@ -59,9 +60,16 @@ export function NewsfeedPage() {
 
     return (
         <section className="feed">
-            <PageHeader title="Bảng tin" onRefresh={refresh} refreshing={list.loading}>
-                {canManage && <AppButton onClick={() => setCreating(true)}><PlusIcon size={18} aria-hidden /> Tạo bài tập</AppButton>}
-            </PageHeader>
+            <h1 className="sr-only">Bảng tin</h1>
+            <div className="card composer">
+                <Avatar src={avatar} name={username} size={40} />
+                {canManage
+                    ? <button type="button" className="composer-prompt" onClick={() => setCreating(true)}>Tạo bài tập mới cho học viên…</button>
+                    : <Link to="/courses" className="composer-prompt">Tìm bài mẫu để luyện tập…</Link>}
+                <AppButton variant="link" className="composer-refresh" aria-label="Làm mới" title="Làm mới" loading={list.loading} onClick={refresh}>
+                    <ArrowClockwiseIcon size={20} aria-hidden />
+                </AppButton>
+            </div>
             <PullToRefresh onRefresh={refresh} refreshing={list.loading}>
                 {latestPostId && newItemsAfter === latestPostId && (
                     <div className="feed-update">

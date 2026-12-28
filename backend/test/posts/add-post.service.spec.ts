@@ -44,6 +44,7 @@ describe('PostsService - addPost', () => {
     };
 
     const mockPrisma = {
+        $transaction: jest.fn(),
         user: {
             findFirst: jest.fn(),
             findUnique: jest.fn(),
@@ -108,6 +109,10 @@ describe('PostsService - addPost', () => {
 
         service = module.get<PostsService>(PostsService);
         jest.clearAllMocks();
+        mockPrisma.$transaction.mockImplementation((callback) => callback(mockPrisma));
+        mockPrisma.post.update.mockImplementation(({ where, data }) => Promise.resolve({
+            id: where.id, ownerId: 'student-id', exerciseId: 'teacher-exercise-id', isLocked: false, ...data,
+        }));
         mockPrisma.block.findFirst.mockResolvedValue(null);
         mockPrisma.enrollment.findUnique.mockResolvedValue({ studentId: 'student-id', teacherId: 'teacher-id' });
         mockPrisma.enrollment.findMany.mockResolvedValue([]);
@@ -535,10 +540,34 @@ describe('PostsService - addPost', () => {
             global.fetch = originalFetch;
         });
 
+        it('polls a running short job at the configured interval', async () => {
+            const oldInterval = process.env.POSE_GRADING_POLL_INTERVAL_MS;
+            process.env.POSE_GRADING_POLL_INTERVAL_MS = '1000';
+            jest.useFakeTimers();
+            const response = (data: unknown) => ({ ok: true, json: async () => data }) as Response;
+            const fetchMock = jest.fn()
+                .mockResolvedValueOnce(response({ job_id: 'job', status: 'queued' }))
+                .mockResolvedValueOnce(response({ status: 'running' }))
+                .mockResolvedValueOnce(response({ status: 'running' }))
+                .mockResolvedValueOnce(response({ status: 'success', job_output: { score: 46.89, raw_distance: 11.3611 } }));
+            global.fetch = fetchMock;
+            try {
+                const result = service['runGradingJob']('http://media', 'key', 'subject', 'a', 'b');
+                await jest.advanceTimersByTimeAsync(3000);
+                await expect(result).resolves.toMatchObject({ score: 46.89, rawDistance: 11.3611 });
+                expect(fetchMock).toHaveBeenCalledTimes(4);
+            } finally {
+                jest.useRealTimers();
+                if (oldInterval === undefined) delete process.env.POSE_GRADING_POLL_INTERVAL_MS;
+                else process.env.POSE_GRADING_POLL_INTERVAL_MS = oldInterval;
+            }
+        });
+
         it('should trigger pose grading for left/right videos, calculate average, and create comment authored by student', async () => {
             const studentPostMock = {
                 id: 'student-post-id',
                 exerciseId: 'teacher-exercise-id',
+                gradingStatus: 'GRADING',
                 leftVideo: 'http://localhost:3000/it4788/videos/vid_student_left/stream',
                 rightVideo: 'http://localhost:3000/it4788/videos/vid_student_right/stream',
                 ownerId: 'student-id',
@@ -620,7 +649,7 @@ describe('PostsService - addPost', () => {
             });
             expect(mockPrisma.post.update).toHaveBeenCalledWith(
                 expect.objectContaining({
-                    where: { id: 'student-post-id' },
+                    where: { id: 'student-post-id', gradingStatus: 'GRADING' },
                     data: expect.objectContaining({ gradingStatus: 'DONE' }),
                 }),
             );
@@ -634,6 +663,7 @@ describe('PostsService - addPost', () => {
                 .mockResolvedValueOnce({
                     id: 'student-post-id',
                     exerciseId: 'teacher-exercise-id',
+                    gradingStatus: 'GRADING',
                     leftVideo: 'http://localhost:3000/it4788/videos/vid_student_left/stream',
                     rightVideo: null,
                     ownerId: 'student-id',
@@ -703,6 +733,7 @@ describe('PostsService - addPost', () => {
                 .mockResolvedValueOnce({
                     id: 'student-post-id',
                     exerciseId: 'teacher-exercise-id',
+                    gradingStatus: 'GRADING',
                     leftVideo: 'http://localhost:3000/it4788/videos/vid_student_left/stream',
                     rightVideo: null,
                     ownerId: 'student-id',
@@ -745,6 +776,7 @@ describe('PostsService - addPost', () => {
                 .mockResolvedValueOnce({
                     id: 'student-post-id',
                     exerciseId: 'teacher-exercise-id',
+                    gradingStatus: 'GRADING',
                     leftVideo: null,
                     rightVideo: 'http://localhost:3000/it4788/videos/vid_student_right/stream',
                     ownerId: 'student-id',
@@ -793,6 +825,7 @@ describe('PostsService - addPost', () => {
             const studentPost = (rightVideo: string | null) => ({
                 id: 'student-post-id',
                 exerciseId: 'teacher-exercise-id',
+                gradingStatus: 'GRADING',
                 leftVideo: 'http://localhost:3000/it4788/videos/vid_student_left/stream',
                 rightVideo,
                 ownerId: 'student-id',
@@ -851,6 +884,11 @@ describe('PostsService - addPost', () => {
                     'student-id',
                     expect.objectContaining({ type: 'post_graded', object_id: 'student-post-id' }),
                 );
+                expect(mockEventsGateway.sendToUser).toHaveBeenCalledWith('student-id', 'post_updated', {
+                    postId: 'student-post-id', type: 'comment',
+                });
+                expect(mockPrisma.post.update.mock.invocationCallOrder[0])
+                    .toBeLessThan(mockEventsGateway.sendToUser.mock.invocationCallOrder[0]);
             }, 15000);
 
             it('chủ bài tắt thông báo video: vẫn chấm xong nhưng không tạo thông báo', async () => {
@@ -869,6 +907,9 @@ describe('PostsService - addPost', () => {
                 );
                 expect(mockPrisma.notification.create).not.toHaveBeenCalled();
                 expect(mockEventsGateway.sendPushNotification).not.toHaveBeenCalled();
+                expect(mockEventsGateway.sendToUser).toHaveBeenCalledWith('student-id', 'post_updated', {
+                    postId: 'student-post-id', type: 'comment',
+                });
             }, 15000);
 
             it('tạo thông báo lỗi không làm hỏng việc chấm (DONE vẫn được lưu)', async () => {

@@ -31,8 +31,8 @@ export function toPostSummary(raw: RawPost): PostSummary {
         described: raw.described ?? '',
         videos: (raw.video ?? []).map((v) => ({
             url: v.url,
-            // "thumbnail_0.jpg" là giá trị giữ chỗ, không phải ảnh thật
-            thumb: v.thumb && !/^thumbnail_\d+\.jpg$/.test(v.thumb) ? v.thumb : '',
+            // "thumbnail_0.jpg" là giá trị giữ chỗ; cắt ảnh bìa hỏng thì backend trả chính địa chỉ video. Cả hai không phải ảnh
+            thumb: v.thumb && v.thumb !== v.url && !/^thumbnail_\d+\.jpg$/.test(v.thumb) ? v.thumb : '',
             side: v.side === 'left' || v.side === 'right' ? v.side : undefined,
         })),
         author: {

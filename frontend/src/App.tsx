@@ -1,9 +1,12 @@
 import { isValidElement, useEffect, type ReactNode } from 'react';
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 import {
+    BellIcon,
     BookOpenIcon,
+    ChatCircleDotsIcon,
     FilmStripIcon,
     GraduationCapIcon,
+    HouseIcon,
     MagnifyingGlassIcon,
     ShieldCheckIcon,
     SignOutIcon,
@@ -21,11 +24,12 @@ import { ExercisesPage } from './features/exercises/ExercisesPage';
 import { MIN_VIDEO_SECONDS } from './features/exercises/videoCheck';
 import { ProfilePage } from './features/profile/ProfilePage';
 import { SearchPage } from './features/search/SearchPage';
+import { Contacts, UnreadBadge, useSocialSummary } from './features/shell/social';
 import { integration } from './integration/registry';
 import type { Role } from './shared/api/types';
 import { isAdmin } from './shared/permissions/permissions';
 import { RoleBadge } from './shared/permissions/RoleBadge';
-import { clearSession, getEndReason, getSessionRevision, useSession } from './shared/session/session';
+import { clearSession, getEndReason, getSessionRevision, useSession, type Session } from './shared/session/session';
 import { useRealtimeEvent } from './features/realtime';
 import { Avatar, Brand, EmptyState, OfflineBanner, ToastViewport } from './shared/ui';
 
@@ -67,6 +71,96 @@ function renderNavIcon(icon: Icon | ReactNode, active: boolean) {
     return <Glyph size={20} weight={active ? 'fill' : 'regular'} aria-hidden />;
 }
 
+const SHORTCUT = { 'aria-hidden': true, tabIndex: -1 } as const;
+
+/** Khung kiểu Facebook. Lối tắt trên thanh trên cùng chỉ để bấm chuột; bàn phím và trình đọc màn hình dùng menu bên trái. */
+function Shell({ session, links }: { session: Session; links: { to: string; label: string; icon: Icon | ReactNode }[] }) {
+    const social = useSocialSummary();
+    const tabs = [
+        { to: integration.homePath, label: 'Trang chủ', icon: HouseIcon },
+        { to: '/courses', label: 'Khóa học', icon: BookOpenIcon },
+        ...(session.role === 'GV'
+            ? [{ to: '/students', label: 'Học viên', icon: UsersThreeIcon }, { to: '/exercises', label: 'Bài tập', icon: FilmStripIcon }]
+            : [{ to: '/my-courses', label: 'Khóa của tôi', icon: GraduationCapIcon }]),
+    ];
+    return (
+        <div className="shell">
+            <a className="skip-link" href="#main">
+                Bỏ qua điều hướng
+            </a>
+            <header className="rail">
+                <div className="rail-start">
+                    <Link to={integration.homePath} className="brand">
+                        <Brand />
+                    </Link>
+                    <Link to="/search" className="topbar-search" {...SHORTCUT}>
+                        <MagnifyingGlassIcon size={18} aria-hidden />
+                        <span>Tìm kiếm trên AI Motion</span>
+                    </Link>
+                </div>
+                <div className="topbar-tabs" aria-hidden="true">
+                    {tabs.map(({ to, label, icon: Glyph }) => (
+                        <NavLink key={to} to={to} title={label} tabIndex={-1}>
+                            {({ isActive }) => <Glyph size={26} weight={isActive ? 'fill' : 'regular'} />}
+                        </NavLink>
+                    ))}
+                </div>
+                <div className="rail-user">
+                    <Link to="/chat" className="topbar-round" title="Tin nhắn" {...SHORTCUT}>
+                        <ChatCircleDotsIcon size={22} weight="fill" />
+                        <UnreadBadge count={social.unreadMessages} />
+                    </Link>
+                    <Link to="/notifications" className="topbar-round" title="Thông báo" {...SHORTCUT}>
+                        <BellIcon size={22} weight="fill" />
+                        <UnreadBadge count={social.unreadNotifications} />
+                    </Link>
+                    <Link to="/profile" className="topbar-me" aria-label="Trang cá nhân">
+                        <Avatar src={session.avatar} name={session.username} size={40} />
+                    </Link>
+                    <button type="button" className="rail-logout" aria-label="Đăng xuất" title="Đăng xuất" onClick={() => void logout()}>
+                        <SignOutIcon size={20} aria-hidden />
+                    </button>
+                </div>
+            </header>
+            <nav className="rail-nav" aria-label="Điều hướng chính">
+                <Link to="/profile" className="rail-me" {...SHORTCUT}>
+                    <Avatar src={session.avatar} name={session.username} size={36} />
+                    <span className="person-text">
+                        <strong>{session.username}</strong>
+                        <RoleBadge role={session.role} />
+                    </span>
+                </Link>
+                {links.map(({ to, label, icon }) => (
+                    <NavLink key={to} to={to}>
+                        {({ isActive }) => (
+                            <>
+                                {renderNavIcon(icon, isActive)}
+                                {label}
+                            </>
+                        )}
+                    </NavLink>
+                ))}
+            </nav>
+            <div className="shell-main">
+                <OfflineBanner />
+                <main id="main" className="content" tabIndex={-1}>
+                    <Outlet />
+                </main>
+            </div>
+            <aside className="shell-aside" aria-label="Gợi ý">
+                <p className="aside-title">Mẹo quay video để được chấm đúng</p>
+                <ul className="aside-tips">
+                    <li>Quay đủ toàn thân, nơi đủ sáng.</li>
+                    <li>Đặt máy cố định; quay một góc, hoặc cả hai góc trái và phải cho chính xác hơn.</li>
+                    <li>Video dài ít nhất {MIN_VIDEO_SECONDS} giây, cùng động tác với bài mẫu.</li>
+                    <li>Chấm điểm mất khoảng 1–3 phút, hãy đợi kết quả hiện ra.</li>
+                </ul>
+                <Contacts contacts={social.contacts} />
+            </aside>
+        </div>
+    );
+}
+
 /** Mọi màn private nằm trong layout này: mất session là bị gỡ ngay và chuyển về login. */
 function PrivateLayout() {
     const session = useSession();
@@ -97,66 +191,11 @@ function PrivateLayout() {
         ...(isAdmin(session) ? [{ to: '/admin', label: 'Quản trị', icon: ShieldCheckIcon }] : []),
     ];
 
-    return (
-        // key: đổi tài khoản thì dựng lại toàn bộ, không giữ dữ liệu cũ
-        <div key={getSessionRevision()} className="shell">
-            <a className="skip-link" href="#main">
-                Bỏ qua điều hướng
-            </a>
-            <header className="rail">
-                <Link to={integration.homePath} className="brand">
-                    <Brand />
-                </Link>
-                {/* Ô tìm kiếm trên thanh trên cùng chỉ để bấm chuột; bàn phím và trình đọc màn hình dùng mục "Tìm kiếm" ở menu */}
-                <Link to="/search" className="topbar-search" aria-hidden="true" tabIndex={-1}>
-                    <MagnifyingGlassIcon size={18} aria-hidden />
-                    <span>Tìm kiếm trên AI Motion</span>
-                </Link>
-                <div className="rail-user">
-                    <Link to="/profile" className="person" aria-label="Trang cá nhân">
-                        <Avatar src={session.avatar} name={session.username} size={34} />
-                        <span className="person-text">
-                            <strong>{session.username}</strong>
-                            <RoleBadge role={session.role} />
-                        </span>
-                    </Link>
-                    <button type="button" className="rail-logout" aria-label="Đăng xuất" onClick={() => void logout()}>
-                        <SignOutIcon size={20} aria-hidden />
-                        <span>Đăng xuất</span>
-                    </button>
-                </div>
-            </header>
-            <nav className="rail-nav" aria-label="Điều hướng chính">
-                {links.map(({ to, label, icon }) => (
-                    <NavLink key={to} to={to}>
-                        {({ isActive }) => (
-                            <>
-                                {renderNavIcon(icon, isActive)}
-                                {label}
-                            </>
-                        )}
-                    </NavLink>
-                ))}
-            </nav>
-            <div className="shell-main">
-                <OfflineBanner />
-                <main id="main" className="content" tabIndex={-1}>
-                    <Outlet />
-                </main>
-            </div>
-            <aside className="shell-aside" aria-label="Gợi ý">
-                <div className="card">
-                    <p className="aside-title">Mẹo quay video để được chấm đúng</p>
-                    <ul className="aside-tips">
-                        <li>Quay đủ toàn thân, nơi đủ sáng.</li>
-                        <li>Đặt máy cố định; quay một góc, hoặc cả hai góc trái và phải cho chính xác hơn.</li>
-                        <li>Video dài ít nhất {MIN_VIDEO_SECONDS} giây, cùng động tác với bài mẫu.</li>
-                        <li>Chấm điểm mất khoảng 1–3 phút, hãy đợi kết quả hiện ra.</li>
-                    </ul>
-                </div>
-            </aside>
-        </div>
-    );
+    // Bảng tin đứng đầu menu như Facebook
+    links.sort((a, b) => Number(b.to === integration.homePath) - Number(a.to === integration.homePath));
+
+    // key: đổi tài khoản thì dựng lại toàn bộ, không giữ dữ liệu cũ
+    return <Shell key={getSessionRevision()} session={session} links={links} />;
 }
 
 export function AppRoutes() {

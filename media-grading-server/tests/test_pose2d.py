@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import numpy as np
@@ -157,6 +158,39 @@ class SequencePrepTests(unittest.TestCase):
         sequence[10:13, :] = np.nan
         cleaned = pose2d.clean_sequence(sequence, 40, "reference")
         self.assertFalse(np.isnan(cleaned).any())
+
+
+class CacheTests(unittest.TestCase):
+    def test_cache_checks_content_and_settings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            video, model = root / "video.mp4", root / "model.task"
+            video.write_bytes(b"video-a")
+            model.write_bytes(b"model-a")
+            features = np.ones((10, pose2d.FEATURE_COUNT))
+            with patch.dict(os.environ, {"MEDIA_DATA_DIR": str(root), "POSE_MODEL_PATH": str(model), "POSE_TARGET_FPS": "10"}), \
+                    patch.object(pose2d, "extract_raw_features", return_value=(features, 10)) as extraction:
+                pose2d.load_features(video)
+                cached, sampled = pose2d.load_features(video)
+                self.assertEqual(sampled, 10)
+                np.testing.assert_array_equal(cached, features)
+                self.assertEqual(extraction.call_count, 1)
+
+                old_stat = video.stat()
+                video.write_bytes(b"video-b")
+                os.utime(video, ns=(old_stat.st_atime_ns, old_stat.st_mtime_ns))
+                pose2d.load_features(video)
+                self.assertEqual(extraction.call_count, 2)
+
+                old_stat = model.stat()
+                model.write_bytes(b"model-b")
+                os.utime(model, ns=(old_stat.st_atime_ns, old_stat.st_mtime_ns))
+                pose2d.load_features(video)
+                self.assertEqual(extraction.call_count, 3)
+
+                with patch.dict(os.environ, {"POSE_TARGET_FPS": "12"}):
+                    pose2d.load_features(video)
+                self.assertEqual(extraction.call_count, 4)
 
 
 class AdapterTests(unittest.TestCase):

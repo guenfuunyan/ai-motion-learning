@@ -12,7 +12,7 @@ import { EventsGateway, type PostUpdateType } from '../events/events.gateway.ts'
 import { SearchService } from '../search/search.service.ts';
 import 'multer';
 import { GRADING_STATUS, resolveGradingMode } from '../grading/grading-mode.ts';
-import { notifyGradingResult } from '../grading/grading-notification.ts';
+import { notifyServerGradingResult } from '../grading/grading-notification.ts';
 import { saveGradingReport, type SideReport } from '../grading/grading-report.ts';
 import { randomUUID } from 'node:crypto';
 import { assertPostWordLimit, courseHashtag, exerciseHashtag, withLeadingTags } from './post-text.ts';
@@ -88,6 +88,7 @@ function assertSubmissionMatchesExercise(
 @Injectable()
 export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
     private readonly logger = new Logger(PostsService.name);
+    private readonly activeGradingPosts = new Set<string>();
     constructor(
         private prisma: PrismaService,
         private mediaService: MediaService,
@@ -452,6 +453,11 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
         const hasRightVideoToDelete = videosToDelete.includes('right');
         const hasLeftVideoToAdd = !!left_video;
         const hasRightVideoToAdd = !!right_video;
+        const videosChanged = hasLeftVideoToAdd || hasRightVideoToAdd || videosToDelete.length > 0;
+        if (post.exerciseId && videosChanged &&
+            (post.gradingStatus === GRADING_STATUS.GRADING || this.activeGradingPosts.has(postId))) {
+            throw new ApiException(ResponseCode.ACTION_DONE_PREVIOUSLY, 'Wait until grading finishes before replacing the video');
+        }
 
         // TC 6 & 7: If deleting video, must have replacement
         if (hasLeftVideoToDelete && !hasLeftVideoToAdd) {
@@ -555,6 +561,7 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
                     rightVideo: post.rightVideo,
                     leftVideoThumb: (post as PostWithThumbs).leftVideoThumb,
                     rightVideoThumb: (post as PostWithThumbs).rightVideoThumb,
+                    ...(post.exerciseId && videosChanged ? { gradingStatus: { not: GRADING_STATUS.GRADING } } : {}),
                 },
                 data: {
                     content: newContent,
@@ -576,9 +583,8 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
         await this.searchService.indexPost(updatedPost);
 
         // Bài nộp đổi video thì điểm cũ không còn đúng: chấm lại.
-        const videosChanged = hasLeftVideoToAdd || hasRightVideoToAdd || videosToDelete.length > 0;
         if (post.exerciseId && videosChanged) {
-            await this.restartGrading(post);
+            await this.restartGrading(post, true);
         }
 
         return {
@@ -1761,6 +1767,18 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
         jobId: string;
         report?: SideReport['report'];
     }> {
+        const maxWaitMs = Number(process.env.POSE_GRADING_MAX_WAIT_MS ?? 70 * 60 * 1000);
+        const initialPollIntervalMs = Number(process.env.POSE_GRADING_POLL_INTERVAL_MS ?? 3000);
+        if (
+            !Number.isFinite(maxWaitMs) ||
+            maxWaitMs <= 0 ||
+            !Number.isFinite(initialPollIntervalMs) ||
+            initialPollIntervalMs <= 0
+        ) {
+            throw new Error(
+                'Pose grading polling timeout and interval must be positive finite numbers.',
+            );
+        }
         const response = await fetch(`${baseUrl}/v1/pose-grade/jobs`, {
             method: 'POST',
             headers: {
@@ -1773,6 +1791,7 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
                 source_video_id_a: teacherVideoId,
                 source_video_id_b: studentVideoId,
             }),
+            signal: AbortSignal.timeout(Math.min(2147483647, maxWaitMs)),
         });
 
         if (!response.ok) {
@@ -1799,19 +1818,8 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
         if (!jobId) {
             throw new Error('Grading server did not return a job_id.');
         }
-        const maxWaitMs = Number(process.env.POSE_GRADING_MAX_WAIT_MS ?? 70 * 60 * 1000);
-        const initialPollIntervalMs = Number(process.env.POSE_GRADING_POLL_INTERVAL_MS ?? 3000);
-        if (
-            !Number.isFinite(maxWaitMs) ||
-            maxWaitMs <= 0 ||
-            !Number.isFinite(initialPollIntervalMs) ||
-            initialPollIntervalMs <= 0
-        ) {
-            throw new Error(
-                'Pose grading polling timeout and interval must be positive finite numbers.',
-            );
-        }
         const deadline = Date.now() + maxWaitMs;
+        const rapidPollingUntil = Date.now() + 30_000;
         const maxPollIntervalMs = 15000;
         let pollIntervalMs = Math.min(initialPollIntervalMs, maxPollIntervalMs);
         while (Date.now() < deadline) {
@@ -1896,13 +1904,34 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
                     `Grading job ${jobId} returned an unknown status: ${checkData.status}`,
                 );
             }
-            // Job vẫn đang chờ/chạy: giãn dần khoảng thời gian hỏi lại
-            pollIntervalMs = Math.min(Math.ceil(pollIntervalMs * 1.5), maxPollIntervalMs);
+            // Keep short jobs responsive. Back off while queued, and limit the
+            // request rate once a running job exceeds the first 30 seconds.
+            if (checkData.status === 'running') {
+                pollIntervalMs = Math.min(
+                    Date.now() < rapidPollingUntil ? initialPollIntervalMs : Math.max(initialPollIntervalMs, 3000),
+                    maxPollIntervalMs,
+                );
+            } else {
+                pollIntervalMs = Math.min(Math.ceil(pollIntervalMs * 1.5), maxPollIntervalMs);
+            }
         }
         throw new Error(`Grading job ${jobId} timed out after ${maxWaitMs} ms.`);
     }
 
     async triggerPoseGrading(studentPostId: string): Promise<void> {
+        if (this.activeGradingPosts.has(studentPostId)) return;
+        this.activeGradingPosts.add(studentPostId);
+        try {
+            await this.gradeSubmission(studentPostId);
+        } catch (error) {
+            console.error('[PoseGrade] Failed to initialize grading:', error);
+            await this.failGrading(studentPostId, this.describeGradingError(error));
+        } finally {
+            this.activeGradingPosts.delete(studentPostId);
+        }
+    }
+
+    private async gradeSubmission(studentPostId: string): Promise<void> {
         const studentPost = await this.prisma.post.findUnique({
             where: { id: studentPostId },
         });
@@ -1914,6 +1943,7 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
             );
             return;
         }
+        if (studentPost.gradingStatus !== GRADING_STATUS.GRADING) return;
 
         const exercisePost = await this.prisma.post.findUnique({
             where: { id: studentPost.exerciseId },
@@ -1922,6 +1952,7 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
         if (!exercisePost) {
             // eslint-disable-next-line no-console
             console.log(`[PoseGrade] Exercise post ${studentPost.exerciseId} not found.`);
+            await this.failGrading(studentPostId, 'Không tìm thấy bài tập mẫu.');
             return;
         }
 
@@ -2018,28 +2049,31 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
                 console.error('[PoseGrade] Cannot save the grading report:', error);
             }
 
-            await this.prisma.comment.create({
-                data: {
-                    postId: studentPostId,
-                    authorId: SYSTEM_BOT_USER_ID,
-                    score: averageScore.toString(),
-                    detailMistakes: results
-                        .map((r) => `${r.label}: khoảng cách ${r.rawDistance}.`)
-                        .join(' '),
-                },
+            const completedPost = await this.prisma.$transaction(async (transaction) => {
+                const post = await transaction.post.update({
+                    where: { id: studentPostId, gradingStatus: GRADING_STATUS.GRADING },
+                    data: {
+                        gradingStatus: GRADING_STATUS.DONE,
+                        gradingError: null,
+                        gradedAt: new Date(),
+                    },
+                });
+                await transaction.comment.create({
+                    data: {
+                        postId: studentPostId,
+                        authorId: SYSTEM_BOT_USER_ID,
+                        score: averageScore.toString(),
+                        detailMistakes: results
+                            .map((r) => `${r.label}: khoảng cách ${r.rawDistance}.`)
+                            .join(' '),
+                    },
+                });
+                return post;
             });
-            await this.prisma.post.update({
-                where: { id: studentPostId },
-                data: {
-                    gradingStatus: GRADING_STATUS.DONE,
-                    gradingError: null,
-                    gradedAt: new Date(),
-                },
-            });
-            await notifyGradingResult(
+            await notifyServerGradingResult(
                 this.prisma,
                 this.eventsGateway,
-                studentPost,
+                completedPost,
                 GRADING_STATUS.DONE,
                 (Math.round(averageScore * 100) / 100).toString(),
             );
@@ -2117,18 +2151,22 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
     private async failGrading(postId: string, message: string): Promise<void> {
         let failedPost: Post | undefined;
         try {
-            failedPost = await this.prisma.post.update({
-                where: { id: postId },
-                data: { gradingStatus: GRADING_STATUS.FAILED, gradingError: message },
-            });
-            await this.prisma.comment.create({
-                data: { postId, authorId: SYSTEM_BOT_USER_ID, content: message },
+            failedPost = await this.prisma.$transaction(async (transaction) => {
+                const post = await transaction.post.update({
+                    where: { id: postId, gradingStatus: GRADING_STATUS.GRADING },
+                    data: { gradingStatus: GRADING_STATUS.FAILED, gradingError: message },
+                });
+                await transaction.comment.create({
+                    data: { postId, authorId: SYSTEM_BOT_USER_ID, content: message },
+                });
+                return post;
             });
         } catch (commentError) {
+            if (commentError instanceof Prisma.PrismaClientKnownRequestError && commentError.code === 'P2025') return;
             console.error('[PoseGrade] Failed to record grading failure:', commentError);
         }
         if (failedPost) {
-            await notifyGradingResult(
+            await notifyServerGradingResult(
                 this.prisma,
                 this.eventsGateway,
                 failedPost,
@@ -2166,30 +2204,38 @@ export class PostsService implements IPostQuery, IPostCommand, OnModuleInit {
         return {};
     }
 
-    private async restartGrading(post: Pick<Post, 'id' | 'ownerId' | 'exerciseId'>) {
+    private async restartGrading(post: Pick<Post, 'id' | 'ownerId' | 'exerciseId' | 'gradingStatus'>, videosChanged = false) {
         const postId = post.id;
-        // Delete all existing system bot comments on this post
-        await this.prisma.comment.deleteMany({
-            where: {
-                postId,
-                authorId: SYSTEM_BOT_USER_ID,
-            },
-        });
 
         const gradingMode = resolveGradingMode(
             this.configService?.get<string>('GRADING_MODE') ?? process.env.GRADING_MODE,
         );
 
         if (gradingMode === 'server') {
-            await this.prisma.post.update({
-                where: { id: postId },
-                data: { gradingStatus: GRADING_STATUS.GRADING, gradingError: null },
+            if (this.activeGradingPosts.has(postId)) {
+                if (post.gradingStatus === GRADING_STATUS.GRADING) return;
+                throw new ApiException(ResponseCode.ACTION_DONE_PREVIOUSLY, 'Grading is still finishing; retry shortly');
+            }
+            // Atomically claim the submission before removing a previous failure comment.
+            // A completed grade is retained unless its input video has been replaced.
+            const allowedStatuses: string[] = [GRADING_STATUS.NONE, GRADING_STATUS.PENDING, GRADING_STATUS.FAILED];
+            if (videosChanged) allowedStatuses.push(GRADING_STATUS.DONE);
+            const claimed = await this.prisma.$transaction(async (transaction) => {
+                const result = await transaction.post.updateMany({
+                    where: { id: postId, isLocked: false, gradingStatus: { in: allowedStatuses } },
+                    data: { gradingStatus: GRADING_STATUS.GRADING, gradingError: null, gradedAt: null },
+                });
+                if (result.count !== 1) return false;
+                await transaction.comment.deleteMany({ where: { postId, authorId: SYSTEM_BOT_USER_ID } });
+                return true;
             });
+            if (!claimed) return;
             // Re-trigger grading in background
             this.triggerPoseGrading(postId).catch((err) => {
                 console.error('[PoseGrade] Background regrade failed:', err);
             });
         } else {
+            await this.prisma.comment.deleteMany({ where: { postId, authorId: SYSTEM_BOT_USER_ID } });
             // Chế độ client: đưa bài về hàng chờ để phần mềm PC chấm lại
             await this.prisma.post.update({
                 where: { id: postId },

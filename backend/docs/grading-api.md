@@ -163,10 +163,18 @@ Giải thích điểm của một bài nộp: **cách tính**, **trừ bao nhiê
                             "deduction": 15.11,
                             "share_percent": 27.8,
                             "reason": "Lệch nhiều nhất khi học viên ở giây 0.5 so với giáo viên ở giây 0.6: góc khuỷu tay phải: giáo viên 105°, học viên 155° (lệch 50°); …",
-                            "joints": [{ "label": "góc khuỷu tay phải", "teacher_deg": 105, "student_deg": 155, "difference_deg": 50 }],
+                            "joints": [{ "code": "elbow_R", "label": "góc khuỷu tay phải", "teacher_deg": 105, "student_deg": 155, "difference_deg": 50 }],
                             "image_url": "http://localhost:3000/it4788/grading_images/<uuid>.jpg"
                         }
-                    ]
+                    ],
+                    "motion": {
+                        "bones": [[0, 1], [1, 4]],
+                        "teacher": [[0, 94, 0]],
+                        "student": [[0, 91, 0]],
+                        "teacher_s": [0.0],
+                        "student_s": [0.0],
+                        "bad": [[17]]
+                    }
                 }
             }
         ]
@@ -174,6 +182,7 @@ Giải thích điểm của một bài nộp: **cách tính**, **trừ bao nhiê
 }
 ```
 
+- `motion` (chỉ có khi chấm bằng GVHMR) là hai khung xương 3D để phát lại trên web, đã căn thời gian: bước thứ i của `teacher` và `student` là cặp khung hình được so với nhau. Mỗi bước gồm 22 khớp SMPL, 66 số nguyên `x, y, z` liền nhau (cm, `y` hướng lên); ví dụ trên đã rút gọn. `bones` là các cặp khớp nối nhau, `bad[i]` là thứ tự trong `bones` của các xương lệch từ 15° trở lên. Tối đa 300 bước.
 - `score = 100 × e^(−raw_distance / score_scale_degrees)`: `raw_distance` là chênh lệch góc trung bình (độ) giữa hai chuyển động sau khi căn thời gian bằng DTW, khớp cử động nhiều trong bài tính nặng hơn. Điểm cuối của bài là trung bình các góc quay.
 - `deduction` của các đoạn cộng lại bằng `total_deduction` = `100 − score` của góc đó.
 - `image_url` là chuỗi rỗng nếu không dựng được ảnh. Ảnh lấy bằng `GET /it4788/grading_images/{uuid}.jpg` (không cần token; tên là UUID ngẫu nhiên).
@@ -194,10 +203,7 @@ Giải thích điểm của một bài nộp: **cách tính**, **trừ bao nhiê
 
 Yêu cầu chấm điểm lại một bài viết. Chỉ dành cho **Giáo viên (GV)**.
 
-Hệ thống sẽ:
-1. Xóa toàn bộ comment chấm điểm cũ của SystemBot
-2. Gửi lại job chấm điểm đến GradingServer
-3. Ghi kết quả mới vào comment
+Trong chế độ `server`, hệ thống nhận yêu cầu chấm lại bài đang chờ hoặc thất bại, xóa bình luận chấm cũ khi đã chuyển trạng thái thành công, gửi job đến Grading Server và lưu kết quả mới. Yêu cầu đồng thời cho bài đang chấm được bỏ qua; điểm đã hoàn thành được giữ lại. Trong chế độ `client`, hệ thống đưa bài về hàng chờ chấm trên PC như trước.
 
 ### Request Body (`application/json`)
 
@@ -229,4 +235,4 @@ Hệ thống sẽ:
 ### Lưu ý
 
 > API trả về ngay lập tức **không chờ** kết quả chấm.
-> Sau khi nhận `200 OK`, client cần gọi lại `get_comment` sau **~10–15 giây** để lấy kết quả mới.
+> Trong chế độ `server`, sự kiện Socket.IO `post_updated` với `type: comment` được gửi cho chủ bài và giáo viên có quyền truy cập sau khi kết quả đã lưu. Frontend lấy lại kết quả bằng `get_comment`; polling vẫn được sử dụng khi mất kết nối realtime.

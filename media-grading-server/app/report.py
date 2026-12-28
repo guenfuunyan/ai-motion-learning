@@ -16,6 +16,7 @@ DTW alignment; ``score = 100 * exp(-distance / scale)``.  This module only *expl
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -179,15 +180,18 @@ _BONES = (
 _RED = (0, 0, 235)
 
 
-def _read_frame(video: Path, frame_index: int):
+def _read_frame(video: Path, frame_index: int, capture=None):
     import cv2
 
-    capture = cv2.VideoCapture(str(video))
+    owns_capture = capture is None
+    if owns_capture:
+        capture = cv2.VideoCapture(str(video))
     try:
         capture.set(cv2.CAP_PROP_POS_FRAMES, frame_index)
         ok, frame = capture.read()
     finally:
-        capture.release()
+        if owns_capture:
+            capture.release()
     return frame if ok else None
 
 
@@ -272,27 +276,34 @@ def _draw_panel(landmarker, frame, bad_bones: set[tuple[int, int]], caption: str
     return np.vstack([header, image])
 
 
-def render_comparison(
-    reference_video: Path, reference_frame: int, reference_seconds: float,
-    submission_video: Path, submission_frame: int, submission_seconds: float,
-    bad_features: list[str], output: Path,
-) -> bool:
-    """Write teacher | student side by side with stick figures; False when a frame cannot be read."""
-    import cv2
-    import mediapipe as mp
+def _image_landmarker():
     from mediapipe.tasks.python import BaseOptions, vision
 
-    teacher, student = _read_frame(reference_video, reference_frame), _read_frame(submission_video, submission_frame)
-    if teacher is None or student is None:
-        return False
-    bad_bones = {bone for code in bad_features for bone in JOINTS[code][1]}
     options = vision.PoseLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=str(pose2d.model_path())),
         running_mode=vision.RunningMode.IMAGE,
         num_poses=1,
         min_pose_detection_confidence=0.3,
     )
-    with vision.PoseLandmarker.create_from_options(options) as landmarker:
+    return vision.PoseLandmarker.create_from_options(options)
+
+
+def render_comparison(
+    reference_video: Path, reference_frame: int, reference_seconds: float,
+    submission_video: Path, submission_frame: int, submission_seconds: float,
+    bad_features: list[str], output: Path,
+    *, landmarker=None, reference_capture=None, submission_capture=None,
+) -> bool:
+    """Write teacher | student side by side with stick figures; False when a frame cannot be read."""
+    import cv2
+    teacher = _read_frame(reference_video, reference_frame, reference_capture)
+    student = _read_frame(submission_video, submission_frame, submission_capture)
+    if teacher is None or student is None:
+        return False
+    bad_bones = {bone for code in bad_features for bone in JOINTS[code][1]}
+    with ExitStack() as resources:
+        if landmarker is None:
+            landmarker = resources.enter_context(_image_landmarker())
         panels = [
             _draw_panel(landmarker, teacher, bad_bones, f"GV (mau) {reference_seconds:.1f}s"),
             _draw_panel(landmarker, student, bad_bones, f"HV {submission_seconds:.1f}s"),
@@ -323,18 +334,32 @@ def attach(
         report, worst_pairs = analyse(
             reference, submission, path, weights, float(result["score"]), ref_frames / ref_fps, sub_frames / sub_fps
         )
-        for segment, (i, j) in zip(report["segments"], worst_pairs):
-            name = f"seg-{segment['index']}.jpg"
-            try:
-                drawn = render_comparison(
-                    Path(reference_video), int(ref_frames[i]), segment["worst_teacher_time_s"],
-                    Path(submission_video), int(sub_frames[j]), segment["worst_student_time_s"],
-                    [joint["code"] for joint in segment["joints"]], Path(report_dir) / name,
-                )
-            except Exception as error:  # a picture is optional; keep the numbers
-                drawn = False
-                segment["image_error"] = f"{type(error).__name__}: {error}"[:200]
-            segment["image"] = name if drawn else None
+        import cv2
+
+        with ExitStack() as resources:
+            landmarker = reference_capture = submission_capture = None
+            for segment, (i, j) in zip(report["segments"], worst_pairs):
+                name = f"seg-{segment['index']}.jpg"
+                try:
+                    if landmarker is None:
+                        reference_capture = cv2.VideoCapture(reference_video)
+                        resources.callback(reference_capture.release)
+                        submission_capture = cv2.VideoCapture(submission_video)
+                        resources.callback(submission_capture.release)
+                        landmarker = resources.enter_context(_image_landmarker())
+                    drawn = render_comparison(
+                        Path(reference_video), int(ref_frames[i]), segment["worst_teacher_time_s"],
+                        Path(submission_video), int(sub_frames[j]), segment["worst_student_time_s"],
+                        [joint["code"] for joint in segment["joints"]], Path(report_dir) / name,
+                        landmarker=landmarker, reference_capture=reference_capture,
+                        submission_capture=submission_capture,
+                    )
+                except Exception as error:  # a picture is optional; keep the numbers
+                    drawn = False
+                    segment["image_error"] = f"{type(error).__name__}: {error}"[:200]
+                    resources.close()
+                    landmarker = reference_capture = submission_capture = None
+                segment["image"] = name if drawn else None
         report.update({
             "version": REPORT_VERSION,
             "engine": result.get("engine"),
