@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { errorMessage, isNetworkError } from '../../shared/api/errors';
 import { readCache, removeCache, writeCache } from '../../shared/cache/cache';
 import { accessLost, invalidatePosts, postKeys } from '../../shared/posts/cache';
@@ -11,6 +11,7 @@ import { subscribeRealtimeEvent } from '../realtime';
 
 const POLL_INTERVAL = 12_000;
 const MAX_WAIT = 10 * 60_000;
+const points = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 
 type SavedGrade = { score: string | number; detail?: string | null } | { previousFailure: string };
 
@@ -19,7 +20,13 @@ function savedResult(key: string): GradeResult | undefined {
     if (saved && 'score' in saved) return { status: 'success', score: saved.score, detail: saved.detail };
 }
 
-export function GradePanel({ postId, allowRegrade, cachedOnly }: { postId: string; allowRegrade: boolean; cachedOnly: boolean }) {
+export function GradePanel({ postId, allowRegrade, cachedOnly, progress }: {
+    postId: string;
+    allowRegrade: boolean;
+    cachedOnly: boolean;
+    /** Hiện ngay dưới điểm khi đã chấm xong. */
+    progress?: ReactNode;
+}) {
     const { userId, token } = useSession()!;
     const { grade } = postKeys(userId, postId);
     const [attempt, setAttempt] = useState<{ previousFailure?: string }>(() => {
@@ -129,15 +136,16 @@ export function GradePanel({ postId, allowRegrade, cachedOnly }: { postId: strin
         }
     }
 
+    const detail = result.status === 'success' && result.detail && <GradeDetails detail={result.detail} />;
     return (
         <section className="grading-result" aria-label="Kết quả chấm AI">
             <h2>Kết quả chấm AI</h2>
             {result.status === 'processing' && !error && <p role="status">{cachedOnly ? 'Chưa có kết quả đã lưu.' : 'Đang chấm điểm…'}</p>}
             {result.status === 'success' && (
                 <>
-                    <p className="grading-score" role="status">Điểm: {result.score}</p>
-                    {result.detail && <GradeDetails detail={result.detail} />}
-                    {!cachedOnly && <GradeReport postId={postId} />}
+                    <p className="grading-score" role="status">Điểm: {Number.isFinite(Number(result.score)) ? points.format(Number(result.score)) : result.score}</p>
+                    {!cachedOnly && progress}
+                    {cachedOnly ? detail : <GradeReport postId={postId} fallback={detail} />}
                     {(result.htmlUrl || result.zipUrl) && (
                         <div className="row">
                             {result.htmlUrl && <a href={result.htmlUrl} target="_blank" rel="noopener noreferrer">Xem báo cáo HTML</a>}

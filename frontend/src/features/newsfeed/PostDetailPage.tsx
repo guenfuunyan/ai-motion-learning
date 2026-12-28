@@ -10,6 +10,7 @@ import { getSessionRevision, useSession } from '../../shared/session/session';
 import { ErrorBanner, Loading, PageHeader } from '../../shared/ui';
 import { SubmitExerciseButton } from '../exercises/SubmitExerciseButton';
 import { GradePanel } from '../grading/GradePanel';
+import { GradeProgress } from '../grading/GradeProgress';
 import { PostItem } from '../interactions/PostItem';
 import { getProfile } from '../profile/api';
 import { useRealtimeEvent } from '../realtime';
@@ -70,7 +71,7 @@ function PostDetail({ postId }: { postId: string }) {
     }, [exerciseToCheck, userId, version]);
 
     return (
-        <section>
+        <section className="post-page">
             <PageHeader title="Bài viết"><Link to="/feed">Về bảng tin</Link></PageHeader>
             <ErrorBanner message={error} onRetry={refresh} />
             {!post && !error && <Loading />}
@@ -81,7 +82,8 @@ function PostDetail({ postId }: { postId: string }) {
                         {post.exerciseId && (
                             <>
                                 <Link to={`/posts/${encodeURIComponent(post.exerciseId)}`}>Xem bài tập mẫu</Link>
-                                <GradePanel key={post.id} postId={post.id} cachedOnly={!!error} allowRegrade={!!exerciseToCheck && ownedExercise === exerciseToCheck} />
+                                <GradePanel key={post.id} postId={post.id} cachedOnly={!!error} progress={<GradeProgress post={post} />}
+                                    allowRegrade={!!exerciseToCheck && ownedExercise === exerciseToCheck} />
                             </>
                         )}
                     </>

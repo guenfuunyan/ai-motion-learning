@@ -1,12 +1,13 @@
 .grading-result { width: 100%; margin-top: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
 .grading-result h2 { margin: 0 0 8px; font-size: var(--fs-md); }
 .grading-result p { margin: 0 0 8px; overflow-wrap: anywhere; }
-.grading-score { color: var(--success-ink); font-weight: 700; }
+.grading-score { font-size: var(--fs-2xl); font-weight: 700; font-variant-numeric: tabular-nums; }
 .grading-result .row { gap: 0 16px; margin-top: 8px; }
 .grading-result .row a { display: inline-flex; align-items: center; min-height: 40px; font-size: var(--fs-sm); font-weight: 500; }
 .grading-detail { white-space: pre-wrap; }
 .grading-distances { margin: 12px 0; padding: 12px; background: var(--color-background); border-radius: var(--r-control); }
 .grading-distances figcaption { font-weight: 600; }
+.grading-distances h3 { margin: 0 0 4px; font-size: var(--fs-md); }
 .grading-distances ul { list-style: none; margin: 10px 0 0; padding: 0; }
 .grading-distances li { display: grid; grid-template-columns: 5rem minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .grading-distances li + li { margin-top: 8px; }
@@ -15,14 +16,39 @@
 .grading-original { font-size: var(--fs-sm); }
 .grading-original summary { cursor: pointer; color: var(--accent-ink); }
 .grading-original p { margin: 6px 0 0; }
-.grading-report { margin-top: 12px; font-size: var(--fs-sm); }
-.grading-report summary { cursor: pointer; font-weight: 600; color: var(--accent-ink); }
-.grading-report ol { margin: 8px 0; padding-left: 1.25rem; }
-.grading-report li + li { margin-top: 4px; }
-.grading-side { margin-top: 16px; }
-.grading-side h3 { margin: 0 0 4px; font-size: var(--fs-md); }
-.grading-segments { list-style: none; padding: 0; }
-.grading-segments li { margin-top: 12px; padding: 12px; background: var(--color-background); border-radius: var(--r-control); }
-.grading-segments h4 { margin: 0 0 6px; font-size: var(--fs-sm); font-weight: 500; }
-.grading-segments img { display: block; width: 100%; max-width: 560px; height: auto; margin-top: 8px; border-radius: var(--r-control); }
+.grading-report { margin-top: 12px; }
+.grading-report summary { cursor: pointer; font-size: var(--fs-sm); font-weight: 600; color: var(--accent-ink); }
+.grading-side + .grading-side { margin-top: 24px; }
+.grading-side h3 { margin: 0 0 8px; font-size: var(--fs-lg); }
+.grading-summary { padding: 12px 16px; border-radius: var(--r-control); background: var(--accent-tint); }
+.grading-summary p:last-child { margin-bottom: 0; }
+.grading-segments { list-style: none; margin: 12px 0 0; padding: 0; }
+.grading-segments > li { padding: 16px 0; border-top: 1px solid var(--line); }
+.grading-segments h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 0 8px; font-size: var(--fs-md); }
+.grading-segments h4 .grading-muted { font-size: var(--fs-sm); font-weight: 400; }
+.grading-lost { margin-left: auto; color: var(--error-ink); font-variant-numeric: tabular-nums; }
+.grading-advice { margin: 0 0 12px; padding-left: 1.25rem; }
+.grading-advice li + li { margin-top: 6px; }
+.grading-segments figure { margin: 0 0 8px; }
+.grading-segments img { display: block; width: 100%; max-width: 560px; height: auto; border-radius: var(--r-control); }
+.grading-segments figcaption { margin-top: 6px; font-size: var(--fs-xs); color: var(--color-text-secondary); }
+.grading-segments details p, .grading-method { font-size: var(--fs-sm); }
+.grading-segments details p { margin: 6px 0 0; color: var(--color-text-secondary); }
+.grading-method { padding-top: 16px; border-top: 1px solid var(--line); }
+.grading-method p { margin-top: 8px; }
+.grading-method h4 { margin: 12px 0 4px; }
+.grading-method ol { margin: 0 0 8px; padding-left: 1.25rem; }
 .grading-muted { color: var(--color-text-secondary); }
+.pose3d { margin: 12px 0; }
+.pose3d figcaption { margin-bottom: 8px; font-weight: 600; }
+.pose3d figcaption .muted { margin-left: 6px; font-weight: 400; }
+.pose3d-stage { position: relative; overflow: hidden; border-radius: var(--r-control); background: var(--stage); color: var(--stage-text); }
+.pose3d-stage canvas { display: block; width: 100%; height: clamp(15rem, 45vw, 23rem); cursor: grab; touch-action: pan-y; }
+.pose3d-stage canvas:active { cursor: grabbing; }
+.pose3d-student { left: calc(50% + 8px); }
+.pose3d-controls, .pose3d-jumps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.pose3d-controls .btn { width: 40px; padding: 0; }
+.pose3d-controls input:not([type='radio']):not([type='checkbox']):not([type='file']) { flex: 1 1 8rem; width: auto; min-height: 40px; padding: 0; border: 0; background: none; accent-color: var(--accent-solid); }
+.pose3d-controls .pose3d-yaw:not([type='radio']):not([type='checkbox']):not([type='file']) { flex: 0 1 7rem; }
+.pose3d-turn { display: flex; align-items: center; gap: 8px; }
+.pose3d-jumps .btn { min-height: 36px; padding: 0 12px; }
